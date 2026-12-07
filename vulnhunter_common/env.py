@@ -184,6 +184,12 @@ REGISTRY: tuple[EnvVar, ...] = (
         "Base URL override for Bedrock-backed runs.",
         (OWNER_AGENT,),
     ),
+    EnvVar(
+        "VULNHUNT_ZCODE_MODE",
+        "Permission mode the ZCode binding's headless host command runs with: build, edit, plan, yolo, or guarded. 'plan' is the read-only setting for review runs.",
+        (OWNER_HARNESS,),
+        default="yolo",
+    ),
     # --- agent configuration and GitHub credentials ---
     EnvVar(
         "VULNHUNT_AGENT_CONFIG",
