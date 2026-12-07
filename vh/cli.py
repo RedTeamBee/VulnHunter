@@ -24,6 +24,7 @@ from pathlib import Path
 
 from vulnhunter_common import (
     coordinates,
+    fixladder,
     gitops,
     hostcmd,
     incremental,
@@ -485,6 +486,33 @@ def cmd_triage(args: argparse.Namespace) -> int:
     return 1 if report.errors else 0
 
 
+def cmd_fix_ladder(args: argparse.Namespace) -> int:
+    target = Path(args.target)
+    if not target.is_dir():
+        print(f"target dir not found: {args.target}", file=sys.stderr)
+        return 2
+    try:
+        config = fixladder.load_config(Path(args.config))
+        votes = fixladder.load_panel(Path(args.panel)) if args.panel else None
+        report = fixladder.run_ladder(target, config, votes)
+    except (ValueError, gitops.GitError) as exc:
+        print(str(exc), file=sys.stderr)
+        return 2
+    if args.json:
+        print(json.dumps(report.as_dict(), indent=2))
+    else:
+        for level in report.levels:
+            line = f"{level.level}: {level.status}"
+            if level.exit_code is not None:
+                line += f" (exit {level.exit_code})"
+            print(line)
+            for reason in level.reasons:
+                if level.status != "pass":
+                    print(f"  {reason}")
+        print(f"verdict: {report.verdict}")
+    return 0 if report.verdict == "pass" else 1
+
+
 def cmd_check_skills(args: argparse.Namespace) -> int:
     """Verify installed skills against the source checkout they claim.
 
@@ -751,6 +779,20 @@ def build_parser() -> argparse.ArgumentParser:
     )
     triage_cmd.add_argument("--json", action="store_true", help="machine-readable report")
     triage_cmd.set_defaults(func=cmd_triage)
+
+    fix_ladder_cmd = sub.add_parser(
+        "fix-ladder",
+        help="run the fix validation ladder (policy post-gate, syntax, build, rescan, test, host-scored panel, regression) over a fix in a checkout",
+    )
+    fix_ladder_cmd.add_argument("target", help="target checkout holding the fix (a git working tree)")
+    fix_ladder_cmd.add_argument("--config", required=True, help="ladder configuration (JSON)")
+    fix_ladder_cmd.add_argument(
+        "--panel",
+        default=None,
+        help="panel votes (JSON list of reviewer/gate/vote objects) for the adversarial level",
+    )
+    fix_ladder_cmd.add_argument("--json", action="store_true", help="machine-readable report")
+    fix_ladder_cmd.set_defaults(func=cmd_fix_ladder)
 
     scaffold_inputs = sub.add_parser(
         "scaffold-inputs",
