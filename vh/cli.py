@@ -23,6 +23,7 @@ import sys
 from pathlib import Path
 
 from vulnhunter_common import (
+    chains,
     coordinates,
     fixladder,
     gitops,
@@ -612,6 +613,28 @@ def cmd_vote(args: argparse.Namespace) -> int:
     return 1 if report.rejected else 0
 
 
+def cmd_chains(args: argparse.Namespace) -> int:
+    try:
+        findings = chains.load_findings(Path(args.findings))
+        topology_body = topology.load_topology(Path(args.topology)) if args.topology else None
+        report = chains.synthesize(findings, topology_body, max_hops=args.max_hops)
+    except ValueError as exc:
+        print(str(exc), file=sys.stderr)
+        return 2
+    if args.json:
+        print(json.dumps(report.as_dict(), indent=2))
+    else:
+        for path in report.paths:
+            steps = " -> ".join(f"{f.path}:{f.line} [{f.vuln_class}]" for f in path.findings)
+            print(f"score {path.score}: {steps} ({', '.join(path.links)})")
+        for item in report.unchained:
+            print(f"unchained #{item['number']} {item['path']}:{item['line']} [{item['class']}] — {item['reason']}")
+        if report.unknown_severity:
+            print(f"unknown severity on finding(s): {', '.join(str(n) for n in report.unknown_severity)}")
+        print(f"{len(report.paths)} path(s), {len(report.unchained)} unchained finding(s)")
+    return 0
+
+
 def cmd_check_skills(args: argparse.Namespace) -> int:
     """Verify installed skills against the source checkout they claim.
 
@@ -929,6 +952,16 @@ def build_parser() -> argparse.ArgumentParser:
     vote_cmd.add_argument("--threshold", type=int, default=None, help="votes required to advance (default: strict majority of the chains)")
     vote_cmd.add_argument("--json", action="store_true", help="machine-readable report")
     vote_cmd.set_defaults(func=cmd_vote)
+
+    chains_cmd = sub.add_parser(
+        "chains",
+        help="compose confirmed findings into multi-hop attack paths (same-component and topology-edge links only)",
+    )
+    chains_cmd.add_argument("--findings", required=True, help="findings file (JSON list of path/line/class objects, with component and severity)")
+    chains_cmd.add_argument("--topology", default=None, help="topology artifact (JSON) supplying directed edges between components")
+    chains_cmd.add_argument("--max-hops", type=int, default=chains.DEFAULT_MAX_HOPS, help="maximum findings per path (default: 4)")
+    chains_cmd.add_argument("--json", action="store_true", help="machine-readable report")
+    chains_cmd.set_defaults(func=cmd_chains)
 
     scaffold_inputs = sub.add_parser(
         "scaffold-inputs",
