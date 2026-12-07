@@ -220,6 +220,49 @@ shows to be already false in the code as written MUST be surfaced to
 the user as a finding candidate in its own right, not silently
 dropped from the artifact.
 
+## Fix validation ladder: closing the fix loop
+
+A proposed fix is not done when it is written; it is done when it
+survives the fix validation ladder. The deterministic runner is
+`vh fix-ladder`; it does not talk to a model. Its levels run in a
+fixed order — policy, syntax, build, rescan, test, panel,
+regression — and every level runs even after a failure, so one run
+returns the complete feedback for the next iteration.
+
+**Commit first.** The policy level reads the committed diff from
+the ladder configuration's base revision to the checkout's HEAD.
+You MUST commit the fix before running the ladder, because an
+uncommitted fix in the working tree is invisible to the policy
+gate. You MUST NOT run the ladder against a fix that exists only as
+uncommitted changes and treat the result as a policy verdict.
+
+**Configure the ladder.** Supply the ladder configuration as a JSON
+file naming the base revision, any forbidden path patterns and
+forbidden added-line patterns, and the command for each command
+level this fix should be checked by. The ladder has no built-in
+toolchain defaults, so a level with no configured command is
+skipped. You MUST report every skipped level by name alongside the
+verdict, and you MUST NOT describe a skipped level as passed,
+because a green ladder must not hide the checks it did not run.
+
+**Panel votes.** The panel level is the adversarial defeat-the-fix
+review, scored by the host from a votes file, never by a model
+soliciting itself. Collect the reviewers' votes per gate topic and
+supply them with `--panel <votes-file>`; a topic passes when at
+least two of its at most three votes pass. When no votes file is
+supplied, the panel level is skipped and MUST be reported as
+skipped, under the same rule as the command levels above.
+
+**Run and iterate.** Run
+`vh fix-ladder <checkout> --config <ladder-config>` and read the
+per-level report. For every failed level, you MUST report its
+reasons to the user and feed them back to the fixer as the next
+iteration's work list, because the report's structured feedback is
+the loop's input, not a final answer. A fix MUST NOT be delivered
+while the ladder's verdict is fail. Iterate the fix and re-run the
+whole ladder until the verdict is pass, with every non-skipped
+level passing.
+
 ## Headless lab use
 
 A batch runner sets `VULNHUNT_HOST_CMD` to this harness's headless one-shot.

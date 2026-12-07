@@ -281,14 +281,21 @@ the register in the same commit (enforced by test_skill_contracts.py).
 | VH-RUN-021 | `vulnhunter-run/SKILL.md:213` | MUST | Each invariant is a principal-action-object statement about the whole estate, and the hunt MUST consider every invariant that spans a repository in scope, because a cross-repository rule cannot be checked from inside one tree. |
 | VH-RUN-022 | `vulnhunter-run/SKILL.md:216` | MUST | A candidate that would violate an invariant MUST be reported with the invariant's id cited, so the finding traces to the rule it breaks. |
 | VH-RUN-023 | `vulnhunter-run/SKILL.md:218` | MUST | An invariant the recon shows to be already false in the code as written MUST be surfaced to the user as a finding candidate in its own right, not silently dropped from the artifact. |
-| VH-RUN-024 | `skills/runtime-provisioner/SKILL.md:32` | must | - **Boundary type** — what does the sink live behind? (query grammar, HTTP client, queue, filesystem, crypto primitive, auth service, parser, ORM…) - **Attacker-reachable surface** — which attacker-controlled inputs must flow to the sink for the impact to materialize? - **Observable outcome** — what does "the attacker wins" look like? (a row returned, a file read, a request issued, a state change, a payload executed). |
-| VH-RUN-025 | `skills/runtime-provisioner/SKILL.md:74` | should | Container runtimes should use a **toolbox layer**: a curated, pinned image defined in `toolbox/toolbox.yaml` (`vh-base` is the reference layer; |
-| VH-RUN-026 | `skills/runtime-provisioner/SKILL.md:94` | must not | - `needs-credentials: <what>`: needs real secrets or accounts you must not mint. |
-| VH-RUN-027 | `skills/runtime-provisioner/SKILL.md:106` | must | - **An elimination is only as strong as its payloads.** Before recording FALSE POSITIVE or SAFE against an escaping, encoding or validation function, the probe must include at least one payload per class that function does not handle in the target grammar: escape characters (e.g. |
-| VH-RUN-028 | `skills/runtime-provisioner/SKILL.md:115` | must | Medium and above must execute in a container **unless a rung-1/2 probe already settled the behavioural claim in-process**; |
-| VH-RUN-029 | `skills/runtime-provisioner/SKILL.md:126` | MUST | Every finding MUST carry **one** Runtime line in one of these forms. |
-| VH-RUN-030 | `skills/runtime-provisioner/SKILL.md:139` | MUST NOT | A finding without a Runtime line is incomplete and MUST NOT be reported. |
-| VH-RUN-031 | `skills/runtime-provisioner/SKILL.md:170` | must | \| \| `VULNHUNT_HOST_CMD` \| no \| Command prefix for harness session invocation, when the host harness must be driven explicitly. |
+| VH-RUN-024 | `vulnhunter-run/SKILL.md:234` | MUST | You MUST commit the fix before running the ladder, because an uncommitted fix in the working tree is invisible to the policy gate. |
+| VH-RUN-025 | `vulnhunter-run/SKILL.md:236` | MUST NOT | You MUST NOT run the ladder against a fix that exists only as uncommitted changes and treat the result as a policy verdict. |
+| VH-RUN-026 | `vulnhunter-run/SKILL.md:239` | should | **Configure the ladder.** Supply the ladder configuration as a JSON file naming the base revision, any forbidden path patterns and forbidden added-line patterns, and the command for each command level this fix should be checked by. |
+| VH-RUN-027 | `vulnhunter-run/SKILL.md:244` | MUST | You MUST report every skipped level by name alongside the verdict, and you MUST NOT describe a skipped level as passed, because a green ladder must not hide the checks it did not run. |
+| VH-RUN-028 | `vulnhunter-run/SKILL.md:252` | MUST | When no votes file is supplied, the panel level is skipped and MUST be reported as skipped, under the same rule as the command levels above. |
+| VH-RUN-029 | `vulnhunter-run/SKILL.md:258` | MUST | For every failed level, you MUST report its reasons to the user and feed them back to the fixer as the next iteration's work list, because the report's structured feedback is the loop's input, not a final answer. |
+| VH-RUN-030 | `vulnhunter-run/SKILL.md:261` | MUST NOT | A fix MUST NOT be delivered while the ladder's verdict is fail. |
+| VH-RUN-031 | `skills/runtime-provisioner/SKILL.md:32` | must | - **Boundary type** — what does the sink live behind? (query grammar, HTTP client, queue, filesystem, crypto primitive, auth service, parser, ORM…) - **Attacker-reachable surface** — which attacker-controlled inputs must flow to the sink for the impact to materialize? - **Observable outcome** — what does "the attacker wins" look like? (a row returned, a file read, a request issued, a state change, a payload executed). |
+| VH-RUN-032 | `skills/runtime-provisioner/SKILL.md:74` | should | Container runtimes should use a **toolbox layer**: a curated, pinned image defined in `toolbox/toolbox.yaml` (`vh-base` is the reference layer; |
+| VH-RUN-033 | `skills/runtime-provisioner/SKILL.md:94` | must not | - `needs-credentials: <what>`: needs real secrets or accounts you must not mint. |
+| VH-RUN-034 | `skills/runtime-provisioner/SKILL.md:106` | must | - **An elimination is only as strong as its payloads.** Before recording FALSE POSITIVE or SAFE against an escaping, encoding or validation function, the probe must include at least one payload per class that function does not handle in the target grammar: escape characters (e.g. |
+| VH-RUN-035 | `skills/runtime-provisioner/SKILL.md:115` | must | Medium and above must execute in a container **unless a rung-1/2 probe already settled the behavioural claim in-process**; |
+| VH-RUN-036 | `skills/runtime-provisioner/SKILL.md:126` | MUST | Every finding MUST carry **one** Runtime line in one of these forms. |
+| VH-RUN-037 | `skills/runtime-provisioner/SKILL.md:139` | MUST NOT | A finding without a Runtime line is incomplete and MUST NOT be reported. |
+| VH-RUN-038 | `skills/runtime-provisioner/SKILL.md:170` | must | \| \| `VULNHUNT_HOST_CMD` \| no \| Command prefix for harness session invocation, when the host harness must be driven explicitly. |
 
-Total requirements: 281
+Total requirements: 288
 
