@@ -413,6 +413,50 @@ reasons the synthesis recorded, and any finding whose severity
 was not recognized, alongside the paths, because an unchained
 finding is still a confirmed finding on its own.
 
+## Sandbox profile: PoC execution under a standing profile
+
+A proof of concept is code written to trigger a defect, so it
+executes inside a container under a standing profile, not under
+per-run improvisation about image, network, and recording. The
+profile is a versioned JSON artifact rendered by `vh sandbox`; it
+does not talk to a model, and it renders the execution plan — it
+never runs a container itself.
+
+**Render the plan before execution.** Before a PoC runs, render
+its invocation with `vh sandbox --profile <profile-file>
+--command "<poc command>"` (omit `--profile` for the standing
+default profile), and you MUST execute the PoC through the
+rendered invocation rather than a hand-assembled container
+command, because the rendered plan is what names how egress is
+enforced for that run.
+
+**Egress is denied by default.** A profile that says nothing
+about the network gets no network. You MUST NOT give a PoC
+network access beyond what its profile states; when no profile
+file is supplied, the default profile applies, with egress
+denied and interception off.
+
+**An allowlist is enforced by the recording proxy.** When a PoC
+needs specific destinations, the profile SHOULD name them as an
+allowlist under egress `allowlist` rather than opening the
+network, and an allowlist profile MUST pair the list with
+interception `record`, because the interception proxy is what
+enforces the list and records what was attempted while the
+container itself keeps no direct network.
+
+**Open egress is never a silent default.** You MUST NOT run a
+PoC under egress `open` unless the profile itself carries
+`acknowledge_open: true`; an unacknowledged open profile is an
+error, and the rendered plan names the acknowledgment when one
+is in force.
+
+**Record the profile with the run.** You SHOULD record the
+profile's name, image, and egress enforcement with the run's
+receipt, and when the profile's image carries a digest, that
+digest is the image reference the receipt binds, so a later
+re-run can tell whether it executed in the same container the
+profile named.
+
 ## Headless lab use
 
 A batch runner sets `VULNHUNT_HOST_CMD` to this harness's headless one-shot.
