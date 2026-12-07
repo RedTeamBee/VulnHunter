@@ -1,0 +1,248 @@
+"""Deterministic seeders: scanner runs recorded as ``tool_runs``.
+
+The first slice of the deterministic seed-and-gate layer. Lightweight
+scanners that ship in the toolbox's base layer run *before* any model
+stage and produce a floor of candidate sites (secrets, vulnerable
+dependencies) the hunt must account for. Every invocation is recorded
+in the scan manifest's ``tool_run`` shape — tool, pinned version, exact
+argv, exit code, and SHA-256 hashes of the artifacts it produced — so a
+seed's evidence chain is replayable from its record alone.
+
+Two properties are load-bearing:
+
+- A tool that is not installed is *skipped and reported*, never faked:
+  no ``tool_run`` is fabricated for a run that did not happen.
+- Parsing is pure: a scanner's JSON report becomes seed records by code
+  alone, with no model calls, so the same report always yields the same
+  seeds.
+
+Layer: CONTRACT (pure subprocess recording + report parsing; judgment
+stays in the skills).
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import shutil
+import subprocess
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+#: Pinned versions from toolbox/toolbox.yaml (vh-base layer). A recorded
+#: run names the pin it was invoked under; bumping a pin is a manifest
+#: change, not a code change.
+TOOL_PINS: dict[str, str] = {
+    "gitleaks": "8.21.2",
+    "osv-scanner": "2.0.1",
+}
+
+#: Default per-tool timeout, seconds. A timed-out run is recorded with a
+#: null exit code (the schema's "killed or never returned one" case).
+DEFAULT_TIMEOUT = 300
+
+
+@dataclass
+class Seed:
+    """One candidate site produced by a deterministic seeder."""
+
+    tool: str
+    kind: str  # "secret" | "dependency"
+    path: str
+    line: int | None
+    detail: str
+
+    def as_dict(self) -> dict[str, Any]:
+        return {
+            "tool": self.tool,
+            "kind": self.kind,
+            "path": self.path,
+            "line": self.line,
+            "detail": self.detail,
+        }
+
+
+@dataclass
+class SeedReport:
+    """Outcome of a seeding pass over one target checkout."""
+
+    tool_runs: list[dict[str, Any]] = field(default_factory=list)
+    seeds: list[Seed] = field(default_factory=list)
+    skipped: list[dict[str, str]] = field(default_factory=list)
+
+    def as_dict(self) -> dict[str, Any]:
+        return {
+            "tool_runs": self.tool_runs,
+            "seeds": [s.as_dict() for s in self.seeds],
+            "skipped": self.skipped,
+        }
+
+
+def _hash_artifacts(paths: list[Path], root: Path) -> list[dict[str, Any]]:
+    artifacts: list[dict[str, Any]] = []
+    for path in paths:
+        try:
+            digest: str | None = hashlib.sha256(path.read_bytes()).hexdigest()
+        except OSError:
+            digest = None
+        try:
+            rel = str(path.relative_to(root))
+        except ValueError:
+            rel = str(path)
+        artifacts.append({"path": rel, "sha256": digest})
+    return artifacts
+
+
+def run_tool(
+    tool: str,
+    argv: list[str],
+    *,
+    artifact_paths: list[Path],
+    root: Path,
+    timeout: int = DEFAULT_TIMEOUT,
+) -> dict[str, Any]:
+    """Run one tool and return its manifest ``tool_run`` record.
+
+    The record is produced whether the tool exits cleanly, exits with
+    findings (most scanners exit non-zero when they find something), or
+    is killed by the timeout (exit code recorded as null).
+    """
+    exit_code: int | None
+    try:
+        proc = subprocess.run(
+            argv, cwd=str(root), capture_output=True, timeout=timeout
+        )
+        exit_code = proc.returncode
+    except (subprocess.TimeoutExpired, OSError):
+        # Timed out and killed, or the binary could not be exec'd at
+        # all: either way the run never returned an exit code.
+        exit_code = None
+    return {
+        "tool": tool,
+        "version": TOOL_PINS.get(tool, ""),
+        "argv": list(argv),
+        "exit_code": exit_code,
+        "artifacts": _hash_artifacts(artifact_paths, root),
+    }
+
+
+def parse_gitleaks(report: bytes) -> list[Seed]:
+    """Parse a gitleaks JSON report (``--report-format json``) into seeds.
+
+    A clean scan writes no report file / an empty body; both parse to no
+    seeds. Malformed JSON raises ValueError — a report that cannot be
+    parsed must surface, not silently seed nothing.
+    """
+    if not report.strip():
+        return []
+    rows = json.loads(report)
+    seeds: list[Seed] = []
+    for row in rows:
+        seeds.append(
+            Seed(
+                tool="gitleaks",
+                kind="secret",
+                path=str(row.get("File", "")),
+                line=row.get("StartLine"),
+                detail=str(row.get("RuleID", "")),
+            )
+        )
+    return seeds
+
+
+def parse_osv_scanner(report: bytes) -> list[Seed]:
+    """Parse an osv-scanner JSON report (``--format json``) into seeds.
+
+    One seed per (package, vulnerability) pair, located at the lockfile
+    or manifest the package was read from.
+    """
+    if not report.strip():
+        return []
+    body = json.loads(report)
+    seeds: list[Seed] = []
+    for result in body.get("results", []):
+        source = result.get("source", {})
+        path = str(source.get("path", ""))
+        for package in result.get("packages", []):
+            pkg = package.get("package", {})
+            name = str(pkg.get("name", ""))
+            version = str(pkg.get("version", ""))
+            for vuln in package.get("vulnerabilities", []):
+                vuln_id = str(vuln.get("id", ""))
+                seeds.append(
+                    Seed(
+                        tool="osv-scanner",
+                        kind="dependency",
+                        path=path,
+                        line=None,
+                        detail=f"{name}@{version} {vuln_id}".strip(),
+                    )
+                )
+    return seeds
+
+
+#: Seeder table: tool name -> (argv builder, report parser). The report
+#: file lives under the output directory so it is hashed as an artifact.
+def _gitleaks_argv(target: Path, report_path: Path) -> list[str]:
+    return [
+        "gitleaks",
+        "detect",
+        "--source",
+        str(target),
+        "--report-format",
+        "json",
+        "--report-path",
+        str(report_path),
+        "--no-git",
+    ]
+
+
+def _osv_argv(target: Path, report_path: Path) -> list[str]:
+    return [
+        "osv-scanner",
+        "--format",
+        "json",
+        "--output",
+        str(report_path),
+        "-r",
+        str(target),
+    ]
+
+
+_SEEDERS = {
+    "gitleaks": (_gitleaks_argv, parse_gitleaks),
+    "osv-scanner": (_osv_argv, parse_osv_scanner),
+}
+
+
+def seed_target(
+    target: Path,
+    out_dir: Path,
+    *,
+    tools: tuple[str, ...] = ("gitleaks", "osv-scanner"),
+    timeout: int = DEFAULT_TIMEOUT,
+) -> SeedReport:
+    """Run the named seeders against ``target``, recording every run.
+
+    Reports land in ``out_dir`` (created if needed), one JSON file per
+    tool, and each report file is hashed into its ``tool_run`` record.
+    Tools missing from PATH are listed in ``skipped`` with the reason.
+    """
+    target = target.resolve()
+    out_dir.mkdir(parents=True, exist_ok=True)
+    report = SeedReport()
+    for tool in tools:
+        argv_builder, parser = _SEEDERS[tool]
+        if shutil.which(tool) is None:
+            report.skipped.append({"tool": tool, "reason": "not installed"})
+            continue
+        report_path = out_dir / f"{tool}-report.json"
+        argv = argv_builder(target, report_path)
+        tool_run = run_tool(
+            tool, argv, artifact_paths=[report_path], root=target, timeout=timeout
+        )
+        report.tool_runs.append(tool_run)
+        if report_path.is_file():
+            report.seeds.extend(parser(report_path.read_bytes()))
+    return report

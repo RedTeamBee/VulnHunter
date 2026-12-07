@@ -22,7 +22,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from vulnhunter_common import coordinates, gitops, hostcmd, manifest, receipts
+from vulnhunter_common import coordinates, gitops, hostcmd, manifest, receipts, seeders
 
 from . import check_phase, sarif, scaffold, skill_check
 
@@ -263,6 +263,24 @@ def cmd_gate_coordinates(args: argparse.Namespace) -> int:
     return 0 if report.ok else 1
 
 
+def cmd_seed(args: argparse.Namespace) -> int:
+    target = Path(args.target)
+    if not target.is_dir():
+        print(f"target dir not found: {target}", file=sys.stderr)
+        return 2
+    out_dir = Path(args.out) if args.out else target / "seed_reports"
+    report = seeders.seed_target(target, out_dir)
+    if args.json:
+        print(json.dumps(report.as_dict(), indent=2))
+    else:
+        for run in report.tool_runs:
+            print(f"{run['tool']} {run['version']}: exit {run['exit_code']}")
+        for skipped in report.skipped:
+            print(f"{skipped['tool']}: skipped ({skipped['reason']})")
+        print(f"{len(report.seeds)} seed(s) from {len(report.tool_runs)} tool run(s)")
+    return 0
+
+
 def cmd_check_skills(args: argparse.Namespace) -> int:
     """Verify installed skills against the source checkout they claim.
 
@@ -428,6 +446,19 @@ def build_parser() -> argparse.ArgumentParser:
     )
     gate_coords.add_argument("--json", action="store_true", help="machine-readable report")
     gate_coords.set_defaults(func=cmd_gate_coordinates)
+
+    seed_cmd = sub.add_parser(
+        "seed",
+        help="run the deterministic seeders (secrets, dependency inventory) over a target and record their tool runs",
+    )
+    seed_cmd.add_argument("target", help="target checkout to seed")
+    seed_cmd.add_argument(
+        "--out",
+        default=None,
+        help="directory for the seeders' reports (default: <target>/seed_reports)",
+    )
+    seed_cmd.add_argument("--json", action="store_true", help="machine-readable report")
+    seed_cmd.set_defaults(func=cmd_seed)
 
     scaffold_inputs = sub.add_parser(
         "scaffold-inputs",

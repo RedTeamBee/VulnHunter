@@ -1,0 +1,146 @@
+"""Tests for the deterministic seeder runner (vulnhunter_common.seeders)."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import stat
+import sys
+from pathlib import Path
+
+import pytest
+
+from vulnhunter_common import seeders
+
+
+def test_parse_gitleaks_empty_and_rows() -> None:
+    assert seeders.parse_gitleaks(b"") == []
+    assert seeders.parse_gitleaks(b"  \n") == []
+    rows = [
+        {
+            "File": "src/config.py",
+            "StartLine": 12,
+            "RuleID": "generic-api-key",
+        }
+    ]
+    seeds = seeders.parse_gitleaks(json.dumps(rows).encode())
+    assert len(seeds) == 1
+    assert seeds[0].kind == "secret"
+    assert seeds[0].path == "src/config.py"
+    assert seeds[0].line == 12
+    assert seeds[0].detail == "generic-api-key"
+
+
+def test_parse_gitleaks_malformed_raises() -> None:
+    with pytest.raises(ValueError):
+        seeders.parse_gitleaks(b"{not json")
+
+
+def test_parse_osv_scanner_rows() -> None:
+    assert seeders.parse_osv_scanner(b"") == []
+    body = {
+        "results": [
+            {
+                "source": {"path": "requirements.txt", "type": "lockfile"},
+                "packages": [
+                    {
+                        "package": {"name": "requests", "version": "2.19.0"},
+                        "vulnerabilities": [{"id": "GHSA-xxxx"}],
+                    },
+                    {
+                        "package": {"name": "clean", "version": "1.0"},
+                        "vulnerabilities": [],
+                    },
+                ],
+            }
+        ]
+    }
+    seeds = seeders.parse_osv_scanner(json.dumps(body).encode())
+    assert len(seeds) == 1
+    assert seeds[0].kind == "dependency"
+    assert seeds[0].path == "requirements.txt"
+    assert seeds[0].detail == "requests@2.19.0 GHSA-xxxx"
+
+
+def test_run_tool_records_exit_code_and_artifact_hash(tmp_path: Path) -> None:
+    artifact = tmp_path / "out.json"
+    artifact.write_text("{}")
+    record = seeders.run_tool(
+        "gitleaks",
+        [sys.executable, "-c", "raise SystemExit(3)"],
+        artifact_paths=[artifact],
+        root=tmp_path,
+    )
+    assert record["tool"] == "gitleaks"
+    assert record["version"] == seeders.TOOL_PINS["gitleaks"]
+    assert record["exit_code"] == 3
+    assert record["artifacts"] == [
+        {"path": "out.json", "sha256": hashlib.sha256(b"{}").hexdigest()}
+    ]
+
+
+def test_run_tool_missing_binary_records_null_exit_code(tmp_path: Path) -> None:
+    record = seeders.run_tool(
+        "gitleaks",
+        ["vh-no-such-binary-xyz", "detect"],
+        artifact_paths=[],
+        root=tmp_path,
+    )
+    assert record["exit_code"] is None
+
+
+def test_run_tool_timeout_records_null_exit_code(tmp_path: Path) -> None:
+    record = seeders.run_tool(
+        "osv-scanner",
+        [sys.executable, "-c", "import time; time.sleep(30)"],
+        artifact_paths=[],
+        root=tmp_path,
+        timeout=1,
+    )
+    assert record["exit_code"] is None
+
+
+def _fake_gitleaks(bin_dir: Path) -> None:
+    """Install a stand-in gitleaks that writes one finding and exits 1."""
+    script = bin_dir / "gitleaks"
+    script.write_text(
+        "#!/bin/sh\n"
+        'out=""\n'
+        'prev=""\n'
+        'for a in "$@"; do if [ "$prev" = "--report-path" ]; then out="$a"; fi; prev="$a"; done\n'
+        'printf \'[{"File":"app.py","StartLine":3,"RuleID":"aws-access-key"}]\' > "$out"\n'
+        "exit 1\n"
+    )
+    script.chmod(script.stat().st_mode | stat.S_IEXEC)
+
+
+def test_seed_target_skips_missing_and_records_present(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    target = tmp_path / "target"
+    target.mkdir()
+    (target / "app.py").write_text("x = 1\n")
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    _fake_gitleaks(bin_dir)
+    monkeypatch.setenv("PATH", str(bin_dir))
+    out_dir = tmp_path / "seeds"
+
+    report = seeders.seed_target(target, out_dir)
+
+    # osv-scanner is absent from the fake PATH: skipped, never faked.
+    assert report.skipped == [{"tool": "osv-scanner", "reason": "not installed"}]
+    # gitleaks ran: exactly one tool_run, exit 1 (findings), hashed artifact.
+    assert len(report.tool_runs) == 1
+    run = report.tool_runs[0]
+    assert run["tool"] == "gitleaks"
+    assert run["exit_code"] == 1
+    assert run["artifacts"][0]["sha256"] is not None
+    # Its report parsed into one secret seed.
+    assert len(report.seeds) == 1
+    assert report.seeds[0].detail == "aws-access-key"
+    assert report.seeds[0].line == 3
+    # The whole report serializes in the documented shape.
+    body = report.as_dict()
+    assert body["tool_runs"][0]["tool"] == "gitleaks"
+    assert body["seeds"][0]["kind"] == "secret"
