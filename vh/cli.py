@@ -269,7 +269,7 @@ def cmd_seed(args: argparse.Namespace) -> int:
         print(f"target dir not found: {target}", file=sys.stderr)
         return 2
     out_dir = Path(args.out) if args.out else target / "seed_reports"
-    report = seeders.seed_target(target, out_dir)
+    report = seeders.seed_target(target, out_dir, gate=args.gate)
     if args.json:
         print(json.dumps(report.as_dict(), indent=2))
     else:
@@ -277,6 +277,16 @@ def cmd_seed(args: argparse.Namespace) -> int:
             print(f"{run['tool']} {run['version']}: exit {run['exit_code']}")
         for skipped in report.skipped:
             print(f"{skipped['tool']}: skipped ({skipped['reason']})")
+        for rejected in report.rejected:
+            print(
+                f"{rejected['tool']}: rejected {rejected['path']}:{rejected['line']} "
+                f"({rejected['reason']})"
+            )
+        for duplicate in report.duplicates:
+            print(
+                f"{duplicate['tool']}: duplicate of {duplicate['duplicate_of']} "
+                f"at {duplicate['path']}:{duplicate['line']}"
+            )
         print(f"{len(report.seeds)} seed(s) from {len(report.tool_runs)} tool run(s)")
     return 0
 
@@ -458,6 +468,11 @@ def build_parser() -> argparse.ArgumentParser:
         help="directory for the seeders' reports (default: <target>/seed_reports)",
     )
     seed_cmd.add_argument("--json", action="store_true", help="machine-readable report")
+    seed_cmd.add_argument(
+        "--gate",
+        action="store_true",
+        help="drop duplicate seeds and seeds whose coordinates fail deterministic checks",
+    )
     seed_cmd.set_defaults(func=cmd_seed)
 
     scaffold_inputs = sub.add_parser(

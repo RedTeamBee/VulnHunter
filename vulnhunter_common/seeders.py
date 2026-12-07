@@ -16,6 +16,11 @@ Two properties are load-bearing:
 - Parsing is pure: a scanner's JSON report becomes seed records by code
   alone, with no model calls, so the same report always yields the same
   seeds.
+- Gating is deterministic and opt-in: ``gate_seeds`` drops exact
+  duplicates and seeds whose coordinates fail the same checks the
+  Phase 2 coordinate gate applies, before any model stage spends on
+  them. A gated-out seed is reported with its reason, never silently
+  discarded.
 
 Layer: CONTRACT (pure subprocess recording + report parsing; judgment
 stays in the skills).
@@ -30,6 +35,8 @@ import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
+
+from .coordinates import _inventory, _is_excluded_path, _line_count
 
 #: Pinned versions from toolbox/toolbox.yaml (vh-base layer). A recorded
 #: run names the pin it was invoked under; bumping a pin is a manifest
@@ -73,13 +80,75 @@ class SeedReport:
     tool_runs: list[dict[str, Any]] = field(default_factory=list)
     seeds: list[Seed] = field(default_factory=list)
     skipped: list[dict[str, str]] = field(default_factory=list)
+    rejected: list[dict[str, Any]] = field(default_factory=list)
+    duplicates: list[dict[str, Any]] = field(default_factory=list)
 
     def as_dict(self) -> dict[str, Any]:
         return {
             "tool_runs": self.tool_runs,
             "seeds": [s.as_dict() for s in self.seeds],
             "skipped": self.skipped,
+            "rejected": self.rejected,
+            "duplicates": self.duplicates,
         }
+
+
+@dataclass
+class SeedGateReport:
+    """Outcome of gating one seed list against one target checkout."""
+
+    kept: list[Seed] = field(default_factory=list)
+    rejected: list[dict[str, Any]] = field(default_factory=list)
+    duplicates: list[dict[str, Any]] = field(default_factory=list)
+
+
+def _gate_reason(seed: Seed, target_root: Path, inventory: set[str] | None) -> str | None:
+    if not seed.path:
+        return "seed carries no path"
+    absolute = target_root / seed.path
+    if inventory is not None:
+        if seed.path not in inventory:
+            return f"file not in the target inventory: {seed.path}"
+    elif not absolute.is_file():
+        return f"file not in the target inventory: {seed.path}"
+    if seed.line is not None:
+        count = _line_count(absolute)
+        if count is not None and not (1 <= seed.line <= count):
+            return f"line {seed.line} out of range for {seed.path} ({count} lines)"
+    if _is_excluded_path(seed.path) and seed.kind != "secret":
+        return f"test/mock/example path excluded for non-secret classes: {seed.path}"
+    return None
+
+
+def gate_seeds(seeds: list[Seed], target_root: Path) -> SeedGateReport:
+    """Dedupe and coordinate-gate ``seeds`` against ``target_root``.
+
+    An exact duplicate (same kind, path, line, and detail — the usual
+    case is two scanners reporting the same dependency vulnerability)
+    is dropped after its first occurrence, which keeps the earliest
+    tool in the caller's seeder order as the seed's provenance. A seed
+    whose file is outside the target inventory, whose line is out of
+    range, or that sits on a test/mock/example path (secret-kind seeds
+    exempt, mirroring the Phase 2 coordinate gate) is rejected. Kept
+    seeds retain their input order, so the same seed list and target
+    always gate to the same result.
+    """
+    target_root = target_root.resolve()
+    inventory = _inventory(target_root)
+    report = SeedGateReport()
+    seen: dict[tuple[str, str, int | None, str], str] = {}
+    for seed in seeds:
+        key = (seed.kind, seed.path, seed.line, seed.detail)
+        if key in seen:
+            report.duplicates.append({**seed.as_dict(), "duplicate_of": seen[key]})
+            continue
+        seen[key] = seed.tool
+        reason = _gate_reason(seed, target_root, inventory)
+        if reason is not None:
+            report.rejected.append({**seed.as_dict(), "reason": reason})
+            continue
+        report.kept.append(seed)
+    return report
 
 
 def _hash_artifacts(paths: list[Path], root: Path) -> list[dict[str, Any]]:
@@ -336,12 +405,16 @@ def seed_target(
     *,
     tools: tuple[str, ...] = ("gitleaks", "osv-scanner", "semgrep", "trivy"),
     timeout: int = DEFAULT_TIMEOUT,
+    gate: bool = False,
 ) -> SeedReport:
     """Run the named seeders against ``target``, recording every run.
 
     Reports land in ``out_dir`` (created if needed), one JSON file per
     tool, and each report file is hashed into its ``tool_run`` record.
     Tools missing from PATH are listed in ``skipped`` with the reason.
+    With ``gate``, the collected seeds are passed through
+    ``gate_seeds``: duplicates and coordinate-invalid seeds move to the
+    report's ``duplicates`` / ``rejected`` lists instead of ``seeds``.
     """
     target = target.resolve()
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -359,4 +432,9 @@ def seed_target(
         report.tool_runs.append(tool_run)
         if report_path.is_file():
             report.seeds.extend(parser(report_path.read_bytes()))
+    if gate:
+        gated = gate_seeds(report.seeds, target)
+        report.seeds = gated.kept
+        report.rejected = gated.rejected
+        report.duplicates = gated.duplicates
     return report

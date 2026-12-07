@@ -225,6 +225,79 @@ def test_seed_target_semgrep_recorded(
     assert report.seeds[0].line == 9
 
 
+def _seed(tool: str, kind: str, path: str, line: int | None, detail: str) -> seeders.Seed:
+    return seeders.Seed(tool=tool, kind=kind, path=path, line=line, detail=detail)
+
+
+def test_gate_seeds_dedupes_and_rejects_bad_coordinates(tmp_path: Path) -> None:
+    target = tmp_path / "target"
+    (target / "tests").mkdir(parents=True)
+    (target / "app.py").write_text("a = 1\nb = 2\nc = 3\n")
+    (target / "requirements.txt").write_text("urllib3==1.22\n")
+    (target / "tests" / "test_app.py").write_text("x = 1\n")
+    seeds = [
+        _seed("osv-scanner", "dependency", "requirements.txt", None, "urllib3@1.22 CVE-1"),
+        _seed("trivy", "dependency", "requirements.txt", None, "urllib3@1.22 CVE-1"),
+        _seed("semgrep", "sast", "app.py", 2, "rule-1 WARNING"),
+        _seed("semgrep", "sast", "app.py", 99, "rule-2 ERROR"),
+        _seed("semgrep", "sast", "missing.py", 1, "rule-3 ERROR"),
+        _seed("semgrep", "sast", "tests/test_app.py", 1, "rule-4 WARNING"),
+        _seed("gitleaks", "secret", "tests/test_app.py", 1, "generic-api-key"),
+    ]
+
+    report = seeders.gate_seeds(seeds, target)
+
+    assert [(s.tool, s.detail) for s in report.kept] == [
+        ("osv-scanner", "urllib3@1.22 CVE-1"),
+        ("semgrep", "rule-1 WARNING"),
+        ("gitleaks", "generic-api-key"),
+    ]
+    assert len(report.duplicates) == 1
+    assert report.duplicates[0]["tool"] == "trivy"
+    assert report.duplicates[0]["duplicate_of"] == "osv-scanner"
+    assert len(report.rejected) == 3
+    reasons = {r["detail"]: r["reason"] for r in report.rejected}
+    assert "out of range" in reasons["rule-2 ERROR"]
+    assert "not in the target inventory" in reasons["rule-3 ERROR"]
+    assert "test/mock/example path excluded" in reasons["rule-4 WARNING"]
+
+
+def test_gate_seeds_is_deterministic(tmp_path: Path) -> None:
+    target = tmp_path / "target"
+    target.mkdir()
+    (target / "app.py").write_text("x = 1\n")
+    seeds = [_seed("semgrep", "sast", "app.py", 1, "rule-1 WARNING")]
+    first = seeders.gate_seeds(seeds, target)
+    second = seeders.gate_seeds(list(seeds), target)
+    assert [s.as_dict() for s in first.kept] == [s.as_dict() for s in second.kept]
+    assert first.rejected == second.rejected == []
+    assert first.duplicates == second.duplicates == []
+
+
+def test_seed_target_gate_is_opt_in(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    target = tmp_path / "target"
+    target.mkdir()
+    (target / "app.py").write_text("x = 1\n")
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    _fake_semgrep(bin_dir)
+    monkeypatch.setenv("PATH", str(bin_dir))
+
+    ungated = seeders.seed_target(target, tmp_path / "seeds1", tools=("semgrep",))
+    assert len(ungated.seeds) == 1
+    assert ungated.rejected == []
+
+    gated = seeders.seed_target(target, tmp_path / "seeds2", tools=("semgrep",), gate=True)
+    assert gated.seeds == []
+    assert len(gated.rejected) == 1
+    assert "out of range" in gated.rejected[0]["reason"]
+    body = gated.as_dict()
+    assert body["rejected"][0]["tool"] == "semgrep"
+    assert body["duplicates"] == []
+
+
 def test_run_tool_records_exit_code_and_artifact_hash(tmp_path: Path) -> None:
     artifact = tmp_path / "out.json"
     artifact.write_text("{}")
