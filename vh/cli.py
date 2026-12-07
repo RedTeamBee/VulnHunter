@@ -31,6 +31,7 @@ from vulnhunter_common import (
     receipts,
     seeders,
     threat_model,
+    triage,
 )
 
 from . import check_phase, sarif, scaffold, skill_check
@@ -382,6 +383,55 @@ def cmd_threat_diff(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_triage(args: argparse.Namespace) -> int:
+    inputs: list[Path] = []
+    for raw in args.inputs:
+        path = Path(raw)
+        if not path.is_file():
+            print(f"input file not found: {raw}", file=sys.stderr)
+            return 2
+        inputs.append(path)
+    report = triage.ingest_files(inputs)
+    if args.gate:
+        if not args.target:
+            print("--gate requires --target", file=sys.stderr)
+            return 2
+        target = Path(args.target)
+        if not target.is_dir():
+            print(f"target dir not found: {args.target}", file=sys.stderr)
+            return 2
+        report = triage.gate_items(report, target)
+    if args.out:
+        lines = report.candidate_lines()
+        Path(args.out).write_text(
+            "".join(f"{line}\n" for line in lines), encoding="utf-8"
+        )
+    if args.json:
+        print(json.dumps(report.as_dict(), indent=2))
+    else:
+        for item in report.items:
+            where = f"{item.path}:{item.line}" if item.line is not None else item.path
+            label = item.detail or item.rule or "(no detail)"
+            print(f"#{item.number} {where} — {label}")
+        for duplicate in report.duplicates:
+            print(
+                f"duplicate: {duplicate['path']}:{duplicate['line']} "
+                f"(of #{duplicate['duplicate_of']}, via {duplicate['source']})"
+            )
+        for rejected in report.rejected:
+            print(
+                f"rejected: #{rejected['number']} {rejected['path']}:{rejected['line']} "
+                f"({rejected['reason']})"
+            )
+        for error in report.errors:
+            print(f"error: {error['source']}: {error['reason']}")
+        print(
+            f"{len(report.items)} candidate(s), {len(report.duplicates)} duplicate(s), "
+            f"{len(report.rejected)} rejected, {len(report.errors)} error(s)"
+        )
+    return 1 if report.errors else 0
+
+
 def cmd_check_skills(args: argparse.Namespace) -> int:
     """Verify installed skills against the source checkout they claim.
 
@@ -602,6 +652,29 @@ def build_parser() -> argparse.ArgumentParser:
     )
     threat_diff_cmd.add_argument("--json", action="store_true", help="machine-readable report")
     threat_diff_cmd.set_defaults(func=cmd_threat_diff)
+
+    triage_cmd = sub.add_parser(
+        "triage",
+        help="ingest external finding lists (SARIF, JSON, CSV, Markdown) into numbered candidates for the debate stage",
+    )
+    triage_cmd.add_argument("inputs", nargs="+", help="finding-list files to ingest")
+    triage_cmd.add_argument(
+        "--target",
+        default=None,
+        help="target checkout the findings describe (required with --gate)",
+    )
+    triage_cmd.add_argument(
+        "--gate",
+        action="store_true",
+        help="drop candidates whose coordinates fail the deterministic coordinate checks",
+    )
+    triage_cmd.add_argument(
+        "--out",
+        default=None,
+        help="write the kept candidates as Phase 2 candidate lines to this file",
+    )
+    triage_cmd.add_argument("--json", action="store_true", help="machine-readable report")
+    triage_cmd.set_defaults(func=cmd_triage)
 
     scaffold_inputs = sub.add_parser(
         "scaffold-inputs",
