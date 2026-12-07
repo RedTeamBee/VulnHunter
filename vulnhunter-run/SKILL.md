@@ -102,6 +102,43 @@ The `vh` commands do not talk to a model.
    when the user asked, and use `git` and `gh` directly. Do not claim an
    issue was filed unless `gh` printed the URL.
 
+## Repeat scans: threat model and incremental scope
+
+A target scanned before is not scanned from zero. Two deterministic
+`vh` commands carry the memory of the earlier scan, and neither talks
+to a model.
+
+**Threat model.** After the first full scan of a target, create the
+persistent threat-model artifact with
+`vh threat-model <checkout> --out <model-path>`. The command writes an
+empty skeleton bound to the checkout's current commit. You MUST fill
+in the skeleton's surfaces, assets, and trust boundaries from the
+scan's recon before the artifact is used, because the skeleton alone
+names nothing. Store the artifact at a stable path outside the results
+directories, so later runs diff against the same file. When the
+target's structure changes materially, you SHOULD refresh the
+artifact's entries and rebind it to the then-current commit with a
+fresh `vh threat-model` run.
+
+**Incremental scope.** On a repeat visit, run
+`vh incremental <checkout> --base <last-scanned-commit>` before
+hunting. The report names every file changed since that commit;
+deleted files are named in the scope but are not scannable, and a
+repeat hunt MUST NOT chase a deleted path as if it still existed. The
+hunt SHOULD concentrate on the scannable changed files and the code
+they touch, rather than re-deriving the whole inventory.
+
+**Threat diff.** Run
+`vh threat-diff <model-path> <checkout> --base <last-scanned-commit>`
+alongside the incremental scope. It names the surfaces the change
+touched, the surfaces it deleted, and the scannable changed files no
+surface covers. If the diff warns that the model's commit is not the
+scope base, you MUST rebind or refresh the model before trusting the
+diff, because a stale model silently mislabels coverage. Every
+uncovered scannable file MUST be reviewed for a new surface, and the
+model MUST be updated when one is found. A deleted surface MUST be
+removed from the model, or the next diff will report it again.
+
 ## Headless lab use
 
 A batch runner sets `VULNHUNT_HOST_CMD` to this harness's headless one-shot.
