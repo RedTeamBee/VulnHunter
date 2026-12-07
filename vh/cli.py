@@ -28,6 +28,7 @@ from vulnhunter_common import (
     coordinates,
     difftest,
     fixladder,
+    fuzzing,
     gitops,
     hostcmd,
     incremental,
@@ -586,6 +587,33 @@ def cmd_difftest(args: argparse.Namespace) -> int:
     return 0 if report.verdict == "pass" else 1
 
 
+def cmd_fuzz(args: argparse.Namespace) -> int:
+    try:
+        config = fuzzing.load_config(Path(args.config))
+        seeds = fuzzing.load_corpus(Path(args.corpus))
+        report = fuzzing.run_campaign(
+            config, seeds, out_dir=Path(args.out) if args.out else None
+        )
+    except ValueError as exc:
+        print(str(exc), file=sys.stderr)
+        return 2
+    if args.json:
+        print(json.dumps(report.as_dict(), indent=2))
+    else:
+        for crash in report.crashes:
+            line = (
+                f"crash ({crash.signature}) from {crash.source}: "
+                f"{len(crash.original)} -> {len(crash.minimized)} byte(s)"
+            )
+            if not crash.minimize_complete:
+                line += " (minimization budget exhausted)"
+            if crash.artifact:
+                line += f" [{crash.artifact}]"
+            print(line)
+        print(f"{report.runs} run(s), {len(report.crashes)} distinct crash(es): {report.verdict}")
+    return 1 if report.crashes else 0
+
+
 def cmd_validate(args: argparse.Namespace) -> int:
     target = Path(args.target)
     if not target.is_dir():
@@ -1028,6 +1056,16 @@ def build_parser() -> argparse.ArgumentParser:
     sandbox_cmd.add_argument("--command", default=None, help="PoC command to render into the invocation, quoted as one string")
     sandbox_cmd.add_argument("--json", action="store_true", help="machine-readable report")
     sandbox_cmd.set_defaults(func=cmd_sandbox)
+
+    fuzz_cmd = sub.add_parser(
+        "fuzz",
+        help="run a seeded fuzz campaign over a corpus and write minimized crash reproducers as PoC artifacts",
+    )
+    fuzz_cmd.add_argument("--config", required=True, help="campaign configuration (JSON: command with {input}, seed, iterations, timeout, expected exit codes)")
+    fuzz_cmd.add_argument("--corpus", required=True, help="seed corpus directory (every regular file is a seed, sorted by name)")
+    fuzz_cmd.add_argument("--out", default=None, help="write minimized reproducers (crash-NNN.bin) to this directory")
+    fuzz_cmd.add_argument("--json", action="store_true", help="machine-readable report")
+    fuzz_cmd.set_defaults(func=cmd_fuzz)
 
     scaffold_inputs = sub.add_parser(
         "scaffold-inputs",
