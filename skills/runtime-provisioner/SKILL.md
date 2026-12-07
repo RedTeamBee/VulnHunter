@@ -69,6 +69,20 @@ skip a cheaper option without written cause:
    type.** Structural → static is legitimate. Behavioural and runnable → execute
    it. Behavioural and not runnable → `HOLD-UNVERIFIED`, never `static`.
 
+### Toolbox layers
+
+Container runtimes should use a **toolbox layer**: a curated, pinned
+image defined in `toolbox/toolbox.yaml` (`vh-base` is the reference
+layer; per-language and per-domain layers build on it). When the chosen
+sandbox is a toolbox layer, record the runtime as
+`docker:<layer>@<digest>` — the digest is what the finding's receipt
+stores as its `image_digest`, so the run stays replayable. Deterministic
+tool invocations inside the runtime (scanners, linters, fuzzers) are
+recorded on the finding as `tool_runs` — tool, pinned version, argv,
+exit code, and the hashes of the artifacts produced — so the finding's
+evidence chain includes its tools the way its receipt includes file
+hashes.
+
    **"Not runnable" is earned, not declared.** A behavioural HOLD records why the
    probe could not run, as exactly one of:
    - `attempted: <command> → <result>; log: <path>`: you ran a container or
@@ -113,7 +127,8 @@ Every finding MUST carry **one** Runtime line in one of these forms. A mock on a
 behavioural claim combines two on the same line:
 `Runtime: EXECUTED-MOCK — <what was mocked>; severity ceiling Low; claim HOLD-UNVERIFIED — probe: <real-dependency probe>`.
 
-- `Runtime: docker:<image>@<tag>`
+- `Runtime: docker:<image>@<tag>` — for a toolbox layer, the tag is the
+  image digest: `docker:<layer>@sha256:<digest>`
 - `Runtime: in-process:<description>` — name the rung, e.g.
   `in-process:rung-2 (real URL parser, pinned version)`
 - `Runtime: static — <justification>` — **structural claims only**

@@ -76,7 +76,18 @@ commands work with receipts and reports (no model calls):
 vh receipts <results-dir>            # attach/refresh receipts on the manifest's findings
 vh re-review <results-dir>           # diff receipts vs the current checkout; name findings needing revalidation
 vh sarif <results-dir> -o out.sarif  # emit SARIF 2.1.0 (CVSS v4 vector and tier ride in result properties)
+vh gate-coordinates <results-dir>    # reject Phase 2 candidates with impossible coordinates before verification spend
 ```
+
+`vh gate-coordinates` checks every coordinate-bearing candidate from
+Phase 2 (sink file in the target inventory, line within the file, and
+not a test/mock/example path — secret-class candidates are exempt from
+the path exclusion) and exits 1 when it rejects any. A receipt also
+records the finding's container runtime as an `image@digest` reference,
+and a finding's manifest entry can carry `tool_runs` — deterministic
+tool invocations (tool, pinned version, argv, exit code, artifact
+hashes) recorded as part of its evidence chain. Container runtimes are
+drawn from the toolbox layers defined in `toolbox/toolbox.yaml`.
 
 `vh re-review` exits 0 when every receipt still binds, 1 when one or more
 findings need revalidation. A re-checked finding records a revalidation

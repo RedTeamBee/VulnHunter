@@ -164,7 +164,12 @@
         "cvss_score": { "$ref": "#/$defs/cvss_score" },
         "verdict": { "$ref": "#/$defs/verdict" },
         "reproduction": { "$ref": "#/$defs/reproduction" },
-        "receipt": { "$ref": "#/$defs/receipt" }
+        "receipt": { "$ref": "#/$defs/receipt" },
+        "tool_runs": {
+          "description": "Deterministic tool invocations recorded as part of this finding's evidence chain (scanners, linters, fuzzers run inside the recorded runtime). Empty when no tool runs were recorded.",
+          "type": "array",
+          "items": { "$ref": "#/$defs/tool_run" }
+        }
       }
     },
     "cvss_vector": {
@@ -197,6 +202,19 @@
         "required": { "type": "integer", "minimum": 1 }
       }
     },
+    "tool_run": {
+      "description": "One deterministic tool invocation: the tool name, its pinned version, the exact argv it ran with, its exit code (null when the run was killed or never returned one), and hashes of the artifacts it produced.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["tool", "version", "argv", "exit_code", "artifacts"],
+      "properties": {
+        "tool": { "type": "string" },
+        "version": { "type": "string" },
+        "argv": { "type": "array", "items": { "type": "string" } },
+        "exit_code": { "type": ["integer", "null"] },
+        "artifacts": { "type": "array", "items": { "$ref": "#/$defs/receipt_file" } }
+      }
+    },
     "receipt_file": {
       "type": "object",
       "additionalProperties": false,
@@ -227,6 +245,10 @@
         },
         "harness_version": {
           "description": "VulnHunter source commit the scan ran from; 'unknown' when it cannot be determined.",
+          "type": "string"
+        },
+        "image_digest": {
+          "description": "The finding's recorded runtime as an image@digest reference (e.g. vh-base@sha256:<digest>) when the runtime is a container image; empty string when the runtime is not a container image.",
           "type": "string"
         },
         "files": {

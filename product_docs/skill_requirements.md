@@ -19,9 +19,9 @@ the register in the same commit (enforced by test_skill_contracts.py).
 | VH-HUNT-009 | `vulnhunt/SKILL.md:213` | MUST | **CRITICAL: Always read the PRODUCTION source.** When you identify a potential sink (e.g., `eval()`, raw SQL, `exec()`), you MUST read the production variant of that file, not a mock or test double. |
 | VH-HUNT-010 | `vulnhunt/SKILL.md:245` | must not | recon must not rewrite it — it is the floor the gate reads. |
 | VH-HUNT-011 | `vulnhunt/SKILL.md:250` | must | IMPORTANT: Your return message must > be under 20 words. |
-| VH-HUNT-012 | `vulnhunt/SKILL.md:384` | must | An executed confirmation must also satisfy the **deterministic reproduction rule**: the PoC reproduces on every one of N re-runs in the recorded runtime, where N is `VULNHUNT_REPRO_REQUIRED_RUNS` (default 3), recorded as `Reproduction: N/N`. |
-| VH-HUNT-013 | `vulnhunt/SKILL.md:451` | must | **Context management rules:** - Do NOT read result files, recon output analysis, or source code into your context - Verify subagent completion by checking output files exist (Glob) - If a subagent fails, re-launch it — do NOT diagnose the failure yourself - Return messages from subagents must be ≤20 words |
-| VH-HUNT-014 | `vulnhunt/SKILL.md:470` | MUST | You MUST still read and follow `${PHASES_DIR}/phase4_report.md`. |
+| VH-HUNT-012 | `vulnhunt/SKILL.md:389` | must | An executed confirmation must also satisfy the **deterministic reproduction rule**: the PoC reproduces on every one of N re-runs in the recorded runtime, where N is `VULNHUNT_REPRO_REQUIRED_RUNS` (default 3), recorded as `Reproduction: N/N`. |
+| VH-HUNT-013 | `vulnhunt/SKILL.md:456` | must | **Context management rules:** - Do NOT read result files, recon output analysis, or source code into your context - Verify subagent completion by checking output files exist (Glob) - If a subagent fails, re-launch it — do NOT diagnose the failure yourself - Return messages from subagents must be ≤20 words |
+| VH-HUNT-014 | `vulnhunt/SKILL.md:475` | MUST | You MUST still read and follow `${PHASES_DIR}/phase4_report.md`. |
 | VH-HUNT-015 | `vulnhunt/phases/phase1_recon.md:152` | should | Inputs reachable without authentication have the highest attacker accessibility and should be traced first. |
 | VH-HUNT-016 | `vulnhunt/phases/phase1_recon.md:156` | must | Every scaffold row must appear in the inventory — including rows outside this scan's scope, which get a disposition rather than being deleted. |
 | VH-HUNT-017 | `vulnhunt/phases/phase1_recon.md:168` | should | Every entry point (HTTP route, CLI command, queue consumer, gRPC method, cron job, etc.) should have at least one input. |
@@ -59,14 +59,14 @@ the register in the same commit (enforced by test_skill_contracts.py).
 | VH-HUNT-049 | `vulnhunt/phases/phase2_shared.md:314` | must | The documented flow must include file:line at each step and confirm the data propagates without sanitization. |
 | VH-HUNT-050 | `vulnhunt/phases/phase2b_verify.md:14` | MUST | Before writing any report or presenting findings to the user, you MUST complete this verification phase.** Every finding from Phase 2 is a *candidate*, not a confirmed vulnerability. |
 | VH-HUNT-051 | `vulnhunt/phases/phase2b_verify.md:104` | MUST | This count is your verification target — your final verdict table MUST have exactly this many rows. |
-| VH-HUNT-052 | `vulnhunt/phases/phase2b_verify.md:183` | should | Verify: - Does the impact type match the tier? (e.g., RCE should be High+, not High) - Is the attacker identity factored in? (unauthenticated → higher tier) - Does exploitation require preconditions that warrant a tier adjustment? (race conditions, chained vulns, specific configurations → lower tier; |
-| VH-HUNT-053 | `vulnhunt/phases/phase2b_verify.md:210` | must | Budget rule: **Medium and above must execute something at the real boundary.** A rung-1/2 probe (real function, real parser) satisfies that for a behavioural claim; |
-| VH-HUNT-054 | `vulnhunt/phases/phase2b_verify.md:223` | MUST | Before downgrading or eliminating ANY candidate, you MUST: 1. |
-| VH-HUNT-055 | `vulnhunt/phases/phase2b_verify.md:255` | must | Each must have its OWN disposition — mentioned in another parameter's data flow does not count. |
-| VH-HUNT-056 | `vulnhunt/phases/phase2b_verify.md:361` | MUST | **You MUST present this table to the user before proceeding to Phase 3.** |
-| VH-HUNT-057 | `vulnhunt/phases/phase2b_verify.md:376` | must | **FALSE POSITIVE verdicts require evidence.** Every FALSE POSITIVE must cite the specific file:line of the defense, type constraint, or non-attacker origin that eliminates it. |
-| VH-HUNT-058 | `vulnhunt/phases/phase2b_verify.md:387` | must | \| Field \| Values \| \|---\|---\| \| `Closing claim` \| One sentence: what must be true for the verdict to hold. |
-| VH-HUNT-059 | `vulnhunt/phases/phase2b_verify.md:439` | must | Each must have its own verdict row. |
+| VH-HUNT-052 | `vulnhunt/phases/phase2b_verify.md:194` | should | Verify: - Does the impact type match the tier? (e.g., RCE should be High+, not High) - Is the attacker identity factored in? (unauthenticated → higher tier) - Does exploitation require preconditions that warrant a tier adjustment? (race conditions, chained vulns, specific configurations → lower tier; |
+| VH-HUNT-053 | `vulnhunt/phases/phase2b_verify.md:221` | must | Budget rule: **Medium and above must execute something at the real boundary.** A rung-1/2 probe (real function, real parser) satisfies that for a behavioural claim; |
+| VH-HUNT-054 | `vulnhunt/phases/phase2b_verify.md:234` | MUST | Before downgrading or eliminating ANY candidate, you MUST: 1. |
+| VH-HUNT-055 | `vulnhunt/phases/phase2b_verify.md:266` | must | Each must have its OWN disposition — mentioned in another parameter's data flow does not count. |
+| VH-HUNT-056 | `vulnhunt/phases/phase2b_verify.md:372` | MUST | **You MUST present this table to the user before proceeding to Phase 3.** |
+| VH-HUNT-057 | `vulnhunt/phases/phase2b_verify.md:387` | must | **FALSE POSITIVE verdicts require evidence.** Every FALSE POSITIVE must cite the specific file:line of the defense, type constraint, or non-attacker origin that eliminates it. |
+| VH-HUNT-058 | `vulnhunt/phases/phase2b_verify.md:398` | must | \| Field \| Values \| \|---\|---\| \| `Closing claim` \| One sentence: what must be true for the verdict to hold. |
+| VH-HUNT-059 | `vulnhunt/phases/phase2b_verify.md:450` | must | Each must have its own verdict row. |
 | VH-HUNT-060 | `vulnhunt/phases/phase3a_build_poc.md:39` | MUST | Row count MUST equal the total High + Medium CONFIRMED findings in Phase 2b. |
 | VH-HUNT-061 | `vulnhunt/phases/phase3a_build_poc.md:40` | MUST | Every row MUST receive a PoC and exploit test by end of phase. |
 | VH-HUNT-062 | `vulnhunt/phases/phase3a_build_poc.md:115` | MUST | The script MUST print the observed outcome in a form Phase 3b can measure (rows returned, bytes amplified, keys stranded, payloads leaked — the unit is chosen in Phase 3b's impact-unit table). |
@@ -262,12 +262,13 @@ the register in the same commit (enforced by test_skill_contracts.py).
 | VH-RUN-002 | `vulnhunter-run/SKILL.md:70` | MUST | A run whose skills do not match source — or whose source was dirty, leaving `bytes_from` unknown — MUST record `Skills match source: no` and MUST NOT claim cross-run comparability. |
 | VH-RUN-003 | `vulnhunter-run/SKILL.md:79` | must | One directory must be printed. |
 | VH-RUN-004 | `skills/runtime-provisioner/SKILL.md:32` | must | - **Boundary type** — what does the sink live behind? (query grammar, HTTP client, queue, filesystem, crypto primitive, auth service, parser, ORM…) - **Attacker-reachable surface** — which attacker-controlled inputs must flow to the sink for the impact to materialize? - **Observable outcome** — what does "the attacker wins" look like? (a row returned, a file read, a request issued, a state change, a payload executed). |
-| VH-RUN-005 | `skills/runtime-provisioner/SKILL.md:80` | must not | - `needs-credentials: <what>`: needs real secrets or accounts you must not mint. |
-| VH-RUN-006 | `skills/runtime-provisioner/SKILL.md:92` | must | - **An elimination is only as strong as its payloads.** Before recording FALSE POSITIVE or SAFE against an escaping, encoding or validation function, the probe must include at least one payload per class that function does not handle in the target grammar: escape characters (e.g. |
-| VH-RUN-007 | `skills/runtime-provisioner/SKILL.md:101` | must | Medium and above must execute in a container **unless a rung-1/2 probe already settled the behavioural claim in-process**; |
-| VH-RUN-008 | `skills/runtime-provisioner/SKILL.md:112` | MUST | Every finding MUST carry **one** Runtime line in one of these forms. |
-| VH-RUN-009 | `skills/runtime-provisioner/SKILL.md:124` | MUST NOT | A finding without a Runtime line is incomplete and MUST NOT be reported. |
-| VH-RUN-010 | `skills/runtime-provisioner/SKILL.md:155` | must | \| \| `VULNHUNT_HOST_CMD` \| no \| Command prefix for harness session invocation, when the host harness must be driven explicitly. |
+| VH-RUN-005 | `skills/runtime-provisioner/SKILL.md:74` | should | Container runtimes should use a **toolbox layer**: a curated, pinned image defined in `toolbox/toolbox.yaml` (`vh-base` is the reference layer; |
+| VH-RUN-006 | `skills/runtime-provisioner/SKILL.md:94` | must not | - `needs-credentials: <what>`: needs real secrets or accounts you must not mint. |
+| VH-RUN-007 | `skills/runtime-provisioner/SKILL.md:106` | must | - **An elimination is only as strong as its payloads.** Before recording FALSE POSITIVE or SAFE against an escaping, encoding or validation function, the probe must include at least one payload per class that function does not handle in the target grammar: escape characters (e.g. |
+| VH-RUN-008 | `skills/runtime-provisioner/SKILL.md:115` | must | Medium and above must execute in a container **unless a rung-1/2 probe already settled the behavioural claim in-process**; |
+| VH-RUN-009 | `skills/runtime-provisioner/SKILL.md:126` | MUST | Every finding MUST carry **one** Runtime line in one of these forms. |
+| VH-RUN-010 | `skills/runtime-provisioner/SKILL.md:139` | MUST NOT | A finding without a Runtime line is incomplete and MUST NOT be reported. |
+| VH-RUN-011 | `skills/runtime-provisioner/SKILL.md:170` | must | \| \| `VULNHUNT_HOST_CMD` \| no \| Command prefix for harness session invocation, when the host harness must be driven explicitly. |
 
-Total requirements: 260
+Total requirements: 261
 

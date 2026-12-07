@@ -22,7 +22,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from vulnhunter_common import gitops, hostcmd, manifest, receipts
+from vulnhunter_common import coordinates, gitops, hostcmd, manifest, receipts
 
 from . import check_phase, sarif, scaffold, skill_check
 
@@ -229,6 +229,40 @@ def cmd_sarif(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_gate_coordinates(args: argparse.Namespace) -> int:
+    results = Path(args.results)
+    if not results.is_dir():
+        print(f"results dir not found: {results}", file=sys.stderr)
+        return 2
+    target = _target_root(args, results)
+    report = coordinates.check_candidates(results, target)
+    if args.json:
+        print(
+            json.dumps(
+                {
+                    "checked": report.checked,
+                    "rejections": [
+                        {
+                            "disposition": r.candidate.disposition,
+                            "input": r.candidate.input_number,
+                            "path": r.candidate.path,
+                            "line": r.candidate.line,
+                            "source_file": r.candidate.source_file,
+                            "reason": r.reason,
+                        }
+                        for r in report.rejections
+                    ],
+                },
+                indent=2,
+            )
+        )
+    else:
+        for rejection in report.rejections:
+            print(rejection.line())
+        print(f"checked {report.checked} candidate(s); {len(report.rejections)} rejected")
+    return 0 if report.ok else 1
+
+
 def cmd_check_skills(args: argparse.Namespace) -> int:
     """Verify installed skills against the source checkout they claim.
 
@@ -381,6 +415,19 @@ def build_parser() -> argparse.ArgumentParser:
     sarif_cmd.add_argument("path", help="results directory (or its scan_manifest.json)")
     sarif_cmd.add_argument("-o", "--out", default=None, help="write to this file instead of stdout")
     sarif_cmd.set_defaults(func=cmd_sarif)
+
+    gate_coords = sub.add_parser(
+        "gate-coordinates",
+        help="reject Phase 2 candidates whose coordinates fail deterministic checks, before verification spend",
+    )
+    gate_coords.add_argument("results", help="scan results directory")
+    gate_coords.add_argument(
+        "--target",
+        default=None,
+        help="target checkout the scan ran against (default: the results directory's parent)",
+    )
+    gate_coords.add_argument("--json", action="store_true", help="machine-readable report")
+    gate_coords.set_defaults(func=cmd_gate_coordinates)
 
     scaffold_inputs = sub.add_parser(
         "scaffold-inputs",

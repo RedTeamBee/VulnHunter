@@ -279,11 +279,16 @@ variant. See "Build-Time Code Swapping" in Phase 1 for how to detect this.
    Then run `vh check-phase 2 "${VULNHUNT_DIR}" > "${VULNHUNT_DIR}/phase2_gate.txt" 2>&1`
    and apply the gate outcome rule from step 2.A.
 
-   **C. Phase 2b - Verify (subagent)**: Verification runs in the mode set by
-   `VULNHUNT_VERIFY_MODE`. In **blind mode** (the default), dispatch one
-   verifier subagent per candidate, each given only that candidate's
-   evidence packet (code excerpt, claim, current round statement) per
-   `${PHASES_DIR}/phase2b_verify.md` — never the Phase 2 result files.
+   **C. Phase 2b - Verify (subagent)**: First run the coordinate gate —
+   `vh gate-coordinates "${VULNHUNT_DIR}"` — and drop the candidates it
+   rejects (file not in the target inventory, line out of range, or a
+   test/mock/example path on a non-secret class); the phase file records
+   how they are entered in the candidate manifest. Verification then runs
+   in the mode set by `VULNHUNT_VERIFY_MODE`. In **blind mode** (the
+   default), dispatch one verifier subagent per candidate, each given
+   only that candidate's evidence packet (code excerpt, claim, current
+   round statement) per `${PHASES_DIR}/phase2b_verify.md` — never the
+   Phase 2 result files.
    In **full mode**, launch a subagent:
    > Your scan directory is `${VULNHUNT_DIR}`. Follow the prompt in
    > `${PHASES_DIR}/phase2b_verify.md`. Read all result files from

@@ -110,6 +110,17 @@ verification failure, not an implicit rejection.
 manifest and give it a verdict-table row; verification confirms the claim type
 and records the probe.
 
+**Coordinate gate (MANDATORY — before any verification spend).** Run
+`vh gate-coordinates <results-dir>` first. It deterministically rejects
+candidates whose sink file is not in the target inventory, whose line is
+out of range for that file, or whose path is a test/mock/example path —
+unless the candidate is a secret-class finding (hardcoded credentials and
+their kin legitimately live in fixtures and examples). Record each
+rejected candidate in the manifest as `REJECTED-COORDINATES — <reason>`;
+a rejected candidate gets no verifier and no verdict row — the gate's
+rejection is its disposition. Candidates the gate cannot parse are not
+rejected; they verify normally.
+
 ### Consensus-Skip (full mode only — before full verification)
 
 In blind mode this section does not apply (see Verification mode above).
