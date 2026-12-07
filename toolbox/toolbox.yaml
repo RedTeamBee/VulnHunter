@@ -121,3 +121,26 @@ layers:
         version: "1.65.3"
         license: Apache-2.0
         layer: vh-web
+  - name: vh-web3
+    base: vh-base
+    description: >-
+      Smart-contract layer for Solidity and EVM targets: static
+      analysis, property-based fuzzing, and the local development
+      toolchain the analyzers run against. Builds on vh-base.
+    tools:
+      - name: slither
+        version: "0.11.6"
+        license: AGPL-3.0-only
+        layer: vh-web3
+      - name: aderyn
+        version: "0.6.8"
+        license: GPL-3.0-only
+        layer: vh-web3
+      - name: foundry
+        version: "1.10.1"
+        license: "MIT OR Apache-2.0"
+        layer: vh-web3
+      - name: echidna
+        version: "2.4.0"
+        license: AGPL-3.0-only
+        layer: vh-web3

@@ -105,3 +105,38 @@ def test_web_dockerfile_honours_the_manifest_contract() -> None:
     assert "/usr/local/share/vh-tools-manifest.json" in dockerfile
     # Downloads are checksum-verified before installation.
     assert "sha256sum -c" in dockerfile
+
+
+WEB3_DOCKERFILE_PATH = REPO_ROOT / "toolbox" / "Dockerfile.vh-web3"
+WEB3_PINS = {
+    "slither": "0.11.6",
+    "aderyn": "0.6.8",
+    "foundry": "1.10.1",
+    "echidna": "2.4.0",
+}
+
+
+def test_web3_layer_pins_match_manifest() -> None:
+    pins = _manifest_tool_pins()
+    for tool, pin in WEB3_PINS.items():
+        assert pins.get(tool) == pin, (
+            f"{tool}: vh-web3 pin {pin} != toolbox manifest pin {pins.get(tool)}"
+        )
+
+
+def test_web3_dockerfile_installs_the_manifest_pins() -> None:
+    dockerfile = WEB3_DOCKERFILE_PATH.read_text(encoding="utf-8")
+    pins = _manifest_tool_pins()
+    for tool, pin in WEB3_PINS.items():
+        assert pin in dockerfile, f"{tool} pin {pin} not installed by Dockerfile.vh-web3"
+        assert pins[tool] == pin
+
+
+def test_web3_dockerfile_honours_the_manifest_contract() -> None:
+    dockerfile = WEB3_DOCKERFILE_PATH.read_text(encoding="utf-8")
+    # The web3 layer builds on vh-base, never a rolling-release bundle.
+    assert "FROM vh-base" in dockerfile
+    # The image carries the manifest as JSON at the attested path.
+    assert "/usr/local/share/vh-tools-manifest.json" in dockerfile
+    # Downloads are checksum-verified before installation.
+    assert "sha256sum -c" in dockerfile

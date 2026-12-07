@@ -1,0 +1,86 @@
+# vh-web3: the smart-contract toolbox layer defined in toolbox/toolbox.yaml.
+#
+# Build (after vh-base, from the repository root):
+#   docker build -f toolbox/Dockerfile.vh-base -t vh-base .
+#   docker build -f toolbox/Dockerfile.vh-web3 -t vh-web3 .
+#
+# Layers are curated and pinned, never a rolling-release bundle: an
+# image digest must mean the same tools next month, because a finding's
+# receipt (image@digest plus its tool_runs) is replayed against it.
+# Every downloaded tool is verified against the SHA-256 published with
+# its upstream release before it is installed; echidna publishes no
+# checksum file (sigstore bundles only), so its hashes below were
+# recorded from the release assets themselves, and aderyn no longer
+# distributes binaries, so it is built from its pinned source release.
+
+# --- Stage 1: render the toolbox manifest as JSON ---------------------
+FROM python:3.12-slim-bookworm AS manifest
+RUN pip install --no-cache-dir "pyyaml==6.0.2"
+COPY toolbox/toolbox.yaml /tmp/toolbox.yaml
+RUN python -c "import json, yaml; \
+    doc = yaml.safe_load(open('/tmp/toolbox.yaml')); \
+    json.dump(doc, open('/vh-tools-manifest.json', 'w'), indent=2)"
+
+# --- Stage 2: build aderyn 0.6.8 from its source release --------------
+FROM rust:1-bookworm AS aderyn
+RUN set -eu; \
+    curl -fsSL -o /tmp/aderyn-source.tar.gz \
+        "https://github.com/Cyfrin/aderyn/releases/download/aderyn-v0.6.8/source.tar.gz"; \
+    echo "2d4afdb52bae30f8488e5d9470a281d284c0b286455b61b474e6c2e7dafe343a  /tmp/aderyn-source.tar.gz" | sha256sum -c -; \
+    mkdir /src && tar -xzf /tmp/aderyn-source.tar.gz -C /src --strip-components 1; \
+    cargo build --release --locked --manifest-path /src/Cargo.toml; \
+    cp /src/target/release/aderyn /aderyn
+
+# --- Stage 3: the layer ------------------------------------------------
+FROM vh-base
+
+ARG TARGETARCH
+
+# slither 0.11.6 (AGPL-3.0-only)
+RUN pip install --no-cache-dir "slither-analyzer==0.11.6"
+
+# aderyn 0.6.8 (GPL-3.0-only), built from source in stage 2.
+COPY --from=aderyn /aderyn /usr/local/bin/aderyn
+
+# foundry 1.10.1 (MIT OR Apache-2.0): forge, cast, anvil, chisel.
+RUN set -eu; \
+    case "$TARGETARCH" in \
+        amd64) asset="foundry_v1.10.1_linux_amd64.tar.gz"; \
+               sha="577ba5548f74748c7e75bd324a98084b8812b1a34001b5c9527c832975ad06bc" ;; \
+        arm64) asset="foundry_v1.10.1_linux_arm64.tar.gz"; \
+               sha="a040ac0f6ec0953ede57a7a130d46b43f185a5167feb69856e37ef03710b230d" ;; \
+        *) echo "unsupported arch: $TARGETARCH" >&2; exit 1 ;; \
+    esac; \
+    curl -fsSL -o /tmp/foundry.tar.gz \
+        "https://github.com/foundry-rs/foundry/releases/download/v1.10.1/$asset"; \
+    echo "$sha  /tmp/foundry.tar.gz" | sha256sum -c -; \
+    tar -xzf /tmp/foundry.tar.gz -C /usr/local/bin; \
+    rm /tmp/foundry.tar.gz
+
+# echidna 2.4.0 (AGPL-3.0-only)
+RUN set -eu; \
+    case "$TARGETARCH" in \
+        amd64) asset="echidna-2.4.0-x86_64-linux.tar.gz"; \
+               sha="a77a90501dd6269e12807156e9d409b160ce0c87fbb36fe323a896a4fb7a2d1d" ;; \
+        arm64) asset="echidna-2.4.0-aarch64-linux.tar.gz"; \
+               sha="9fd8536a7f6510b3177dd3f93d3b78c8c25883d4a1f4fda0ee6939c6ed59df65" ;; \
+        *) echo "unsupported arch: $TARGETARCH" >&2; exit 1 ;; \
+    esac; \
+    curl -fsSL -o /tmp/echidna.tar.gz \
+        "https://github.com/crytic/echidna/releases/download/v2.4.0/$asset"; \
+    echo "$sha  /tmp/echidna.tar.gz" | sha256sum -c -; \
+    tar -xzf /tmp/echidna.tar.gz -C /usr/local/bin echidna; \
+    rm /tmp/echidna.tar.gz
+
+# The toolbox manifest, attested into receipts (refreshed from vh-base
+# so the in-image copy names this layer's tools too).
+COPY --from=manifest /vh-tools-manifest.json /usr/local/share/vh-tools-manifest.json
+
+# Build-time smoke check: every pinned tool must answer for itself.
+RUN slither --version \
+    && aderyn --version \
+    && forge --version \
+    && cast --version \
+    && echidna --version
+
+WORKDIR /work
