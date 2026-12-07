@@ -22,7 +22,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from vulnhunter_common import coordinates, gitops, hostcmd, manifest, receipts, seeders
+from vulnhunter_common import coordinates, gitops, hostcmd, incremental, manifest, receipts, seeders
 
 from . import check_phase, sarif, scaffold, skill_check
 
@@ -291,6 +291,29 @@ def cmd_seed(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_incremental(args: argparse.Namespace) -> int:
+    target = Path(args.target)
+    if not target.is_dir():
+        print(f"target dir not found: {target}", file=sys.stderr)
+        return 2
+    try:
+        report = incremental.changed_files(target, args.base, args.head)
+    except gitops.GitError as exc:
+        print(str(exc), file=sys.stderr)
+        return 2
+    if args.json:
+        print(json.dumps(report.as_dict(), indent=2))
+    else:
+        for changed in report.files:
+            origin = f" (from {changed.old_path})" if changed.old_path else ""
+            print(f"{changed.status}: {changed.path}{origin}")
+        print(
+            f"{len(report.files)} changed file(s) from {report.base[:12]} "
+            f"to {report.head[:12]}; {len(report.scannable_paths)} scannable"
+        )
+    return 0
+
+
 def cmd_check_skills(args: argparse.Namespace) -> int:
     """Verify installed skills against the source checkout they claim.
 
@@ -474,6 +497,18 @@ def build_parser() -> argparse.ArgumentParser:
         help="drop duplicate seeds and seeds whose coordinates fail deterministic checks",
     )
     seed_cmd.set_defaults(func=cmd_seed)
+
+    incremental_cmd = sub.add_parser(
+        "incremental",
+        help="list the files changed between two revisions of a target checkout, as the scope for a repeat scan",
+    )
+    incremental_cmd.add_argument("target", help="target checkout (a git working tree)")
+    incremental_cmd.add_argument("--base", required=True, help="base revision to diff from")
+    incremental_cmd.add_argument(
+        "--head", default="HEAD", help="head revision to diff to (default: HEAD)"
+    )
+    incremental_cmd.add_argument("--json", action="store_true", help="machine-readable report")
+    incremental_cmd.set_defaults(func=cmd_incremental)
 
     scaffold_inputs = sub.add_parser(
         "scaffold-inputs",
