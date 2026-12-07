@@ -457,6 +457,49 @@ digest is the image reference the receipt binds, so a later
 re-run can tell whether it executed in the same container the
 profile named.
 
+## Differential testing: the patch changed only what it meant to
+
+A fix is supposed to change exactly one behavior: the defect it
+fixes. The differential gate checks the rest. The deterministic
+runner is `vh difftest`; it does not talk to a model. It runs the
+same operator-chosen probe cases against the patch's base revision
+and its head revision — each materialized as a detached worktree,
+so the operator's own tree is never switched — and compares exit
+code, stdout, and stderr by code alone. Each case declares
+`expect_change`: a case that changed as declared and a case that
+stayed unchanged as declared are the two passing outcomes, and
+either unexpected direction fails the gate.
+
+**Run after the fix ladder.** Once a fix has passed the fix
+validation ladder, run
+`vh difftest <checkout> --config <gate-config>` with the gate
+configuration naming the base revision, the head revision, and
+the probe cases. A fix MUST NOT be delivered while the gate's
+verdict is fail, and you MUST report every unexpected case with
+its outcome and what differed to the user, because those cases
+are the patch's undeclared behavior changes and its missing
+intended change.
+
+**Probes must be deterministic.** Comparison is exact: a case
+whose output embeds timestamps, randomness, or other
+run-to-run variation reads as changed on any patch. Probe
+commands MUST be deterministic, so a reported difference is the
+patch's doing and not the probe's noise.
+
+**Probes target behavior that exists on both sides.** A case
+runs against the base revision as well as the head, so a probe
+for behavior the patch itself adds cannot run at the base. You
+SHOULD choose probes for behavior present at both revisions,
+and a probe for genuinely new behavior MUST declare
+`expect_change: true`, so its base-side failure is read as the
+declared new behavior rather than a regression.
+
+**Base and head must differ.** A gate whose base and head
+resolve to the same commit is an error, never a vacuous pass,
+because a patch measured against itself can only report no
+change. You MUST NOT treat a same-commit configuration as a
+passing gate.
+
 ## Headless lab use
 
 A batch runner sets `VULNHUNT_HOST_CMD` to this harness's headless one-shot.
