@@ -28,7 +28,16 @@ its own directory here and contains:
 
 | Directory | Harness | Status |
 |---|---|---|
-| [`zcode/`](zcode/) | ZCode | **Reference binding** — complete. Docs: [docs/harnesses/zcode.md](../docs/harnesses/zcode.md). |
+| [`zcode/`](zcode/) | ZCode | **Reference binding.** Docs: [docs/harnesses/zcode.md](../docs/harnesses/zcode.md). |
+| [`codex/`](codex/) | Codex CLI | Supported. Docs: [docs/harnesses/codex.md](../docs/harnesses/codex.md). |
+| [`pi/`](pi/) | Pi | Supported. Docs: [docs/harnesses/pi.md](../docs/harnesses/pi.md). |
+| [`oh-my-pi/`](oh-my-pi/) | Oh My Pi | Supported. Docs: [docs/harnesses/oh-my-pi.md](../docs/harnesses/oh-my-pi.md). |
+| [`deepseek/`](deepseek/) | DeepSeek Harness (`dsh`) | Supported. Docs: [docs/harnesses/deepseek.md](../docs/harnesses/deepseek.md). |
+| [`prime-agent/`](prime-agent/) | Prime Agent | Supported. Docs: [docs/harnesses/prime-agent.md](../docs/harnesses/prime-agent.md). |
 
+Bindings differ where the harnesses differ: a harness with no
+agent-definition files (Pi, DeepSeek Harness, Prime Agent) leaves
+`VULNHUNT_AGENTS_DIR` unset and installs skills only; a harness with
+its own model-role system (Oh My Pi) expresses the seats through it.
 New bindings are added as sibling directories with the same shape; the
 core never names a harness.

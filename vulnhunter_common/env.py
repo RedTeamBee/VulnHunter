@@ -190,6 +190,12 @@ REGISTRY: tuple[EnvVar, ...] = (
         (OWNER_HARNESS,),
         default="yolo",
     ),
+    EnvVar(
+        "VULNHUNT_CODEX_SANDBOX",
+        "Sandbox policy the Codex binding's headless host command runs with: read-only, workspace-write, or danger-full-access. 'read-only' is the setting for review runs.",
+        (OWNER_HARNESS,),
+        default="workspace-write",
+    ),
     # --- agent configuration and GitHub credentials ---
     EnvVar(
         "VULNHUNT_AGENT_CONFIG",

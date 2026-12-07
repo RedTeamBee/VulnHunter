@@ -57,7 +57,12 @@ per-role overrides `VULNHUNT_MODEL_HUNT`, `VULNHUNT_MODEL_VERIFY`,
 | Binding | Status |
 | :--- | :--- |
 | [ZCode](docs/harnesses/zcode.md) | **Supported — reference binding.** |
-| Any harness with a skills directory + subagents | Works via the core installer with the contract variables set; see [`harnesses/README.md`](harnesses/README.md) for what a binding contains. |
+| [Codex](docs/harnesses/codex.md) | Supported. |
+| [Pi](docs/harnesses/pi.md) | Supported. |
+| [Oh My Pi](docs/harnesses/oh-my-pi.md) | Supported. |
+| [DeepSeek Harness](docs/harnesses/deepseek.md) | Supported. |
+| [Prime Agent](docs/harnesses/prime-agent.md) | Supported. |
+| Any other harness with a skills directory + subagents | Works via the core installer with the contract variables set; see [`harnesses/README.md`](harnesses/README.md) for what a binding contains. |
 
 ## Quickstart (ZCode)
 
