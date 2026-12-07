@@ -26,6 +26,7 @@ from pathlib import Path
 from vulnhunter_common import (
     chains,
     coordinates,
+    difftest,
     fixladder,
     gitops,
     hostcmd,
@@ -562,6 +563,29 @@ def cmd_fix_ladder(args: argparse.Namespace) -> int:
     return 0 if report.verdict == "pass" else 1
 
 
+def cmd_difftest(args: argparse.Namespace) -> int:
+    target = Path(args.target)
+    if not target.is_dir():
+        print(f"target dir not found: {args.target}", file=sys.stderr)
+        return 2
+    try:
+        base_rev, head_rev, cases = difftest.load_config(Path(args.config))
+        report = difftest.run_difftest(target, base_rev, head_rev, cases)
+    except (ValueError, gitops.GitError) as exc:
+        print(str(exc), file=sys.stderr)
+        return 2
+    if args.json:
+        print(json.dumps(report.as_dict(), indent=2))
+    else:
+        for result in report.cases:
+            line = f"{result.case.name}: {result.outcome}"
+            if result.differing:
+                line += f" ({'; '.join(result.differing)})"
+            print(line)
+        print(f"verdict: {report.verdict}")
+    return 0 if report.verdict == "pass" else 1
+
+
 def cmd_validate(args: argparse.Namespace) -> int:
     target = Path(args.target)
     if not target.is_dir():
@@ -939,6 +963,15 @@ def build_parser() -> argparse.ArgumentParser:
     )
     fix_ladder_cmd.add_argument("--json", action="store_true", help="machine-readable report")
     fix_ladder_cmd.set_defaults(func=cmd_fix_ladder)
+
+    difftest_cmd = sub.add_parser(
+        "difftest",
+        help="run the differential-testing gate: the same probe cases against a patch's base and head revisions, compared by code alone",
+    )
+    difftest_cmd.add_argument("target", help="target checkout holding the patch (a git working tree)")
+    difftest_cmd.add_argument("--config", required=True, help="differential-gate configuration (JSON: base, optional head, cases with command and expect_change)")
+    difftest_cmd.add_argument("--json", action="store_true", help="machine-readable report")
+    difftest_cmd.set_defaults(func=cmd_difftest)
 
     validate_cmd = sub.add_parser(
         "validate",
