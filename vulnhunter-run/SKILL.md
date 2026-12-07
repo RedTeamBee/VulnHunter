@@ -336,6 +336,48 @@ treat an empty candidate list from a shallow or history-free
 checkout as evidence that no variants exist; you SHOULD say the
 history was too thin to mine when that is the case.
 
+## Multi-chain voting: convergence before verification spend
+
+When several independent hunt chains run the same target, a finding
+only one chain reports is weak evidence, and a finding a majority
+of chains report independently is the convergence signal worth
+spending verification budget on. The tally is `vh vote`; it does
+not talk to a model. A finding's identity is its path, line, and
+canonical class, so chains that spell the same class differently
+still converge; a chain votes at most once per identity, however
+many times it repeats the finding.
+
+**Off by default.** Voting applies only when `VULNHUNT_VOTE_CHAINS`
+is set to 2 or more in the environment of the process that launches
+the hunt. When the knob is unset or 0, you MUST run the hunt exactly
+as you would without voting, with a single chain and no tally step.
+A value of 1 is a configuration error, not a vote, and you MUST NOT
+treat it as enabling voting.
+
+**When the knob is on, tally before verification spend.** Run the
+number of independent chains the knob names, collect each chain's
+findings into one chains file (a JSON list of chains, each a list of
+path, line, and class entries), and run `vh vote --chains
+<chains-file>` before any finding from those chains enters
+verification. The default threshold is a strict majority of the
+chains; `VULNHUNT_VOTE_THRESHOLD`, or `--threshold` on the command,
+overrides it, and an override MUST lie between 2 and the chain
+count.
+
+**Only advanced findings proceed.** A finding that reaches the
+threshold advances to the ordinary verification stages. A finding
+below the threshold MUST NOT proceed to verification on the vote's
+evidence, and you SHOULD report the rejected findings with their
+vote counts and the in-chain duplicates the tally recorded to the
+user, because a finding dropped by the vote looks identical to one
+that was never hunted if the tally is not shown.
+
+**A vote is convergence, not confirmation.** An advanced finding
+has only shown that independent chains agree it is there. It MUST
+still pass the ordinary execution-backed confirmation before it is
+reported as confirmed, and you MUST NOT describe a vote count as
+evidence that a finding is exploitable.
+
 ## Headless lab use
 
 A batch runner sets `VULNHUNT_HOST_CMD` to this harness's headless one-shot.
