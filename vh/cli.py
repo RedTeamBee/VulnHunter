@@ -449,7 +449,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     seed_cmd = sub.add_parser(
         "seed",
-        help="run the deterministic seeders (secrets, dependency inventory, static analysis) over a target and record their tool runs",
+        help="run the deterministic seeders (secrets, dependency inventory, static analysis, IaC configuration) over a target and record their tool runs",
     )
     seed_cmd.add_argument("target", help="target checkout to seed")
     seed_cmd.add_argument(

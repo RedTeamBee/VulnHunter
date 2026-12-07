@@ -32,4 +32,5 @@ def test_seed_no_tools_installed(
         "gitleaks",
         "osv-scanner",
         "semgrep",
+        "trivy",
     }

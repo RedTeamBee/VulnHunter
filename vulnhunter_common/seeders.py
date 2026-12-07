@@ -3,7 +3,8 @@
 The first slice of the deterministic seed-and-gate layer. Lightweight
 scanners that ship in the toolbox's base layer run *before* any model
 stage and produce a floor of candidate sites (secrets, vulnerable
-dependencies, static-analysis hits) the hunt must account for. Every invocation is recorded
+dependencies, static-analysis hits, IaC misconfigurations) the hunt
+must account for. Every invocation is recorded
 in the scan manifest's ``tool_run`` shape — tool, pinned version, exact
 argv, exit code, and SHA-256 hashes of the artifacts it produced — so a
 seed's evidence chain is replayable from its record alone.
@@ -37,6 +38,7 @@ TOOL_PINS: dict[str, str] = {
     "gitleaks": "8.21.2",
     "osv-scanner": "2.0.1",
     "semgrep": "1.100.0",
+    "trivy": "0.77.0",
 }
 
 #: Default per-tool timeout, seconds. A timed-out run is recorded with a
@@ -49,7 +51,7 @@ class Seed:
     """One candidate site produced by a deterministic seeder."""
 
     tool: str
-    kind: str  # "secret" | "dependency" | "sast"
+    kind: str  # "secret" | "dependency" | "sast" | "misconfig"
     path: str
     line: int | None
     detail: str
@@ -213,6 +215,53 @@ def parse_semgrep(report: bytes) -> list[Seed]:
     return seeds
 
 
+def parse_trivy(report: bytes) -> list[Seed]:
+    """Parse a trivy JSON report (``--format json``) into seeds.
+
+    One seed per vulnerability (kind "dependency") and one per failed
+    misconfiguration check (kind "misconfig"), each located at the
+    scanned target file the result was read from. A passed check is
+    not a candidate site and never seeds. A clean scan omits the
+    results list entirely; that parses to no seeds. Malformed JSON
+    raises ValueError, like the other parsers.
+    """
+    if not report.strip():
+        return []
+    body = json.loads(report)
+    seeds: list[Seed] = []
+    for result in body.get("Results") or []:
+        target_file = str(result.get("Target", ""))
+        for vuln in result.get("Vulnerabilities") or []:
+            name = str(vuln.get("PkgName", ""))
+            version = str(vuln.get("InstalledVersion", ""))
+            vuln_id = str(vuln.get("VulnerabilityID", ""))
+            seeds.append(
+                Seed(
+                    tool="trivy",
+                    kind="dependency",
+                    path=target_file,
+                    line=None,
+                    detail=f"{name}@{version} {vuln_id}".strip(),
+                )
+            )
+        for misconfig in result.get("Misconfigurations") or []:
+            if str(misconfig.get("Status", "")) != "FAIL":
+                continue
+            check_id = str(misconfig.get("ID", ""))
+            severity = str(misconfig.get("Severity", "")).strip()
+            cause = misconfig.get("CauseMetadata") or {}
+            seeds.append(
+                Seed(
+                    tool="trivy",
+                    kind="misconfig",
+                    path=target_file,
+                    line=cause.get("StartLine"),
+                    detail=f"{check_id} {severity}".strip(),
+                )
+            )
+    return seeds
+
+
 #: Seeder table: tool name -> (argv builder, report parser). The report
 #: file lives under the output directory so it is hashed as an artifact.
 def _gitleaks_argv(target: Path, report_path: Path) -> list[str]:
@@ -257,10 +306,27 @@ def _semgrep_argv(target: Path, report_path: Path) -> list[str]:
     ]
 
 
+def _trivy_argv(target: Path, report_path: Path) -> list[str]:
+    # vuln,config only: secrets are gitleaks' floor, and the fs scan
+    # stays offline-capable apart from trivy's own DB refresh.
+    return [
+        "trivy",
+        "fs",
+        "--scanners",
+        "vuln,config",
+        "--format",
+        "json",
+        "--output",
+        str(report_path),
+        str(target),
+    ]
+
+
 _SEEDERS = {
     "gitleaks": (_gitleaks_argv, parse_gitleaks),
     "osv-scanner": (_osv_argv, parse_osv_scanner),
     "semgrep": (_semgrep_argv, parse_semgrep),
+    "trivy": (_trivy_argv, parse_trivy),
 }
 
 
@@ -268,7 +334,7 @@ def seed_target(
     target: Path,
     out_dir: Path,
     *,
-    tools: tuple[str, ...] = ("gitleaks", "osv-scanner", "semgrep"),
+    tools: tuple[str, ...] = ("gitleaks", "osv-scanner", "semgrep", "trivy"),
     timeout: int = DEFAULT_TIMEOUT,
 ) -> SeedReport:
     """Run the named seeders against ``target``, recording every run.

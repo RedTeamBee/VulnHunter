@@ -35,7 +35,8 @@ layers:
     description: >-
       Core layer for recon and hunt stages: language runtimes, source
       tools, and the lightweight deterministic seeders (secrets,
-      dependency inventory, parsing). Every other layer builds on it.
+      dependency inventory, static analysis, IaC configuration,
+      parsing). Every other layer builds on it.
     tools:
       - name: python
         version: "3.12"
@@ -84,4 +85,8 @@ layers:
       - name: semgrep
         version: "1.100.0"
         license: LGPL-2.1-only
+        layer: vh-base
+      - name: trivy
+        version: "0.77.0"
+        license: Apache-2.0
         layer: vh-base

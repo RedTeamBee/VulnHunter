@@ -92,6 +92,98 @@ def test_parse_semgrep_rows_and_errors() -> None:
         seeders.parse_semgrep(b"{not json")
 
 
+def test_parse_trivy_rows() -> None:
+    assert seeders.parse_trivy(b"") == []
+    assert seeders.parse_trivy(b"{}") == []
+    body = {
+        "Results": [
+            {
+                "Target": "requirements.txt",
+                "Class": "lang-pkgs",
+                "Vulnerabilities": [
+                    {
+                        "VulnerabilityID": "CVE-2018-20060",
+                        "PkgName": "urllib3",
+                        "InstalledVersion": "1.22",
+                    }
+                ],
+            },
+            {
+                "Target": "main.tf",
+                "Class": "config",
+                "Misconfigurations": [
+                    {
+                        "ID": "AVD-AWS-0089",
+                        "Severity": "HIGH",
+                        "Status": "FAIL",
+                        "CauseMetadata": {"StartLine": 14},
+                    },
+                    {
+                        "ID": "AVD-AWS-0001",
+                        "Severity": "LOW",
+                        "Status": "SUCCESS",
+                        "CauseMetadata": {"StartLine": 3},
+                    },
+                ],
+            },
+            {"Target": "clean.py", "Class": "source"},
+        ]
+    }
+    seeds = seeders.parse_trivy(json.dumps(body).encode())
+    assert len(seeds) == 2
+    assert seeds[0].kind == "dependency"
+    assert seeds[0].path == "requirements.txt"
+    assert seeds[0].line is None
+    assert seeds[0].detail == "urllib3@1.22 CVE-2018-20060"
+    assert seeds[1].kind == "misconfig"
+    assert seeds[1].path == "main.tf"
+    assert seeds[1].line == 14
+    assert seeds[1].detail == "AVD-AWS-0089 HIGH"
+    with pytest.raises(ValueError):
+        seeders.parse_trivy(b"{not json")
+
+
+def _fake_trivy(bin_dir: Path) -> None:
+    """Install a stand-in trivy that writes one result and exits 0."""
+    script = bin_dir / "trivy"
+    script.write_text(
+        "#!/bin/sh\n"
+        'out=""\n'
+        'prev=""\n'
+        'for a in "$@"; do if [ "$prev" = "--output" ]; then out="$a"; fi; prev="$a"; done\n'
+        'printf \'{"Results":[{"Target":"main.tf","Misconfigurations":[{"ID":"AVD-1","Severity":"MEDIUM","Status":"FAIL","CauseMetadata":{"StartLine":5}}]}]}\' > "$out"\n'
+        "exit 0\n"
+    )
+    script.chmod(script.stat().st_mode | stat.S_IEXEC)
+
+
+def test_seed_target_trivy_recorded(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    target = tmp_path / "target"
+    target.mkdir()
+    (target / "main.tf").write_text('resource "x" "y" {}\n')
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    _fake_trivy(bin_dir)
+    monkeypatch.setenv("PATH", str(bin_dir))
+
+    report = seeders.seed_target(target, tmp_path / "seeds", tools=("trivy",))
+
+    assert report.skipped == []
+    assert len(report.tool_runs) == 1
+    run = report.tool_runs[0]
+    assert run["tool"] == "trivy"
+    assert run["version"] == seeders.TOOL_PINS["trivy"]
+    assert run["exit_code"] == 0
+    assert run["argv"][0] == "trivy"
+    assert "--scanners" in run["argv"]
+    assert run["artifacts"][0]["sha256"] is not None
+    assert len(report.seeds) == 1
+    assert report.seeds[0].kind == "misconfig"
+    assert report.seeds[0].line == 5
+
+
 def _fake_semgrep(bin_dir: Path) -> None:
     """Install a stand-in semgrep that writes one result and exits 0."""
     script = bin_dir / "semgrep"
@@ -199,11 +291,12 @@ def test_seed_target_skips_missing_and_records_present(
 
     report = seeders.seed_target(target, out_dir)
 
-    # osv-scanner and semgrep are absent from the fake PATH: skipped,
-    # never faked.
+    # osv-scanner, semgrep and trivy are absent from the fake PATH:
+    # skipped, never faked.
     assert report.skipped == [
         {"tool": "osv-scanner", "reason": "not installed"},
         {"tool": "semgrep", "reason": "not installed"},
+        {"tool": "trivy", "reason": "not installed"},
     ]
     # gitleaks ran: exactly one tool_run, exit 1 (findings), hashed artifact.
     assert len(report.tool_runs) == 1
