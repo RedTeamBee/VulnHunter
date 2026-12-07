@@ -28,4 +28,8 @@ def test_seed_no_tools_installed(
     body = json.loads(capsys.readouterr().out)
     assert body["tool_runs"] == []
     assert body["seeds"] == []
-    assert {s["tool"] for s in body["skipped"]} == {"gitleaks", "osv-scanner"}
+    assert {s["tool"] for s in body["skipped"]} == {
+        "gitleaks",
+        "osv-scanner",
+        "semgrep",
+    }

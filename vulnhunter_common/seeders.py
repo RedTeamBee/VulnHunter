@@ -3,7 +3,7 @@
 The first slice of the deterministic seed-and-gate layer. Lightweight
 scanners that ship in the toolbox's base layer run *before* any model
 stage and produce a floor of candidate sites (secrets, vulnerable
-dependencies) the hunt must account for. Every invocation is recorded
+dependencies, static-analysis hits) the hunt must account for. Every invocation is recorded
 in the scan manifest's ``tool_run`` shape — tool, pinned version, exact
 argv, exit code, and SHA-256 hashes of the artifacts it produced — so a
 seed's evidence chain is replayable from its record alone.
@@ -36,6 +36,7 @@ from typing import Any
 TOOL_PINS: dict[str, str] = {
     "gitleaks": "8.21.2",
     "osv-scanner": "2.0.1",
+    "semgrep": "1.100.0",
 }
 
 #: Default per-tool timeout, seconds. A timed-out run is recorded with a
@@ -48,7 +49,7 @@ class Seed:
     """One candidate site produced by a deterministic seeder."""
 
     tool: str
-    kind: str  # "secret" | "dependency"
+    kind: str  # "secret" | "dependency" | "sast"
     path: str
     line: int | None
     detail: str
@@ -182,6 +183,36 @@ def parse_osv_scanner(report: bytes) -> list[Seed]:
     return seeds
 
 
+def parse_semgrep(report: bytes) -> list[Seed]:
+    """Parse a semgrep JSON report (``--json``) into seeds.
+
+    One seed per result, located at the result's path and start line;
+    the detail carries the rule id and severity so the hunt can rank
+    the floor without re-reading the report. Scan errors are not
+    results and never become seeds.
+    """
+    if not report.strip():
+        return []
+    body = json.loads(report)
+    seeds: list[Seed] = []
+    for result in body.get("results", []):
+        extra = result.get("extra", {})
+        severity = str(extra.get("severity", "")).strip()
+        check_id = str(result.get("check_id", ""))
+        detail = f"{check_id} {severity}".strip()
+        start = result.get("start", {})
+        seeds.append(
+            Seed(
+                tool="semgrep",
+                kind="sast",
+                path=str(result.get("path", "")),
+                line=start.get("line"),
+                detail=detail,
+            )
+        )
+    return seeds
+
+
 #: Seeder table: tool name -> (argv builder, report parser). The report
 #: file lives under the output directory so it is hashed as an artifact.
 def _gitleaks_argv(target: Path, report_path: Path) -> list[str]:
@@ -210,9 +241,26 @@ def _osv_argv(target: Path, report_path: Path) -> list[str]:
     ]
 
 
+def _semgrep_argv(target: Path, report_path: Path) -> list[str]:
+    # --metrics=off keeps the run self-contained: no usage telemetry
+    # leaves the host for a scan whose record must stand on its own.
+    return [
+        "semgrep",
+        "scan",
+        "--config",
+        "auto",
+        "--json",
+        "--output",
+        str(report_path),
+        "--metrics=off",
+        str(target),
+    ]
+
+
 _SEEDERS = {
     "gitleaks": (_gitleaks_argv, parse_gitleaks),
     "osv-scanner": (_osv_argv, parse_osv_scanner),
+    "semgrep": (_semgrep_argv, parse_semgrep),
 }
 
 
@@ -220,7 +268,7 @@ def seed_target(
     target: Path,
     out_dir: Path,
     *,
-    tools: tuple[str, ...] = ("gitleaks", "osv-scanner"),
+    tools: tuple[str, ...] = ("gitleaks", "osv-scanner", "semgrep"),
     timeout: int = DEFAULT_TIMEOUT,
 ) -> SeedReport:
     """Run the named seeders against ``target``, recording every run.

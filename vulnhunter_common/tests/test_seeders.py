@@ -62,6 +62,77 @@ def test_parse_osv_scanner_rows() -> None:
     assert seeds[0].detail == "requests@2.19.0 GHSA-xxxx"
 
 
+def test_parse_semgrep_rows_and_errors() -> None:
+    assert seeders.parse_semgrep(b"") == []
+    body = {
+        "results": [
+            {
+                "check_id": "python.lang.security.audit.exec-used",
+                "path": "src/run.py",
+                "start": {"line": 42, "col": 5},
+                "extra": {"severity": "ERROR", "message": "exec used"},
+            },
+            {
+                "check_id": "generic.secrets.gitleaks",
+                "path": "src/cfg.py",
+                "start": {"line": 7},
+                "extra": {},
+            },
+        ],
+        "errors": [{"code": 7, "message": "scan error, not a result"}],
+    }
+    seeds = seeders.parse_semgrep(json.dumps(body).encode())
+    assert len(seeds) == 2
+    assert seeds[0].kind == "sast"
+    assert seeds[0].path == "src/run.py"
+    assert seeds[0].line == 42
+    assert seeds[0].detail == "python.lang.security.audit.exec-used ERROR"
+    assert seeds[1].detail == "generic.secrets.gitleaks"
+    with pytest.raises(ValueError):
+        seeders.parse_semgrep(b"{not json")
+
+
+def _fake_semgrep(bin_dir: Path) -> None:
+    """Install a stand-in semgrep that writes one result and exits 0."""
+    script = bin_dir / "semgrep"
+    script.write_text(
+        "#!/bin/sh\n"
+        'out=""\n'
+        'prev=""\n'
+        'for a in "$@"; do if [ "$prev" = "--output" ]; then out="$a"; fi; prev="$a"; done\n'
+        'printf \'{"results":[{"check_id":"r1","path":"app.py","start":{"line":9},"extra":{"severity":"WARNING"}}],"errors":[]}\' > "$out"\n'
+        "exit 0\n"
+    )
+    script.chmod(script.stat().st_mode | stat.S_IEXEC)
+
+
+def test_seed_target_semgrep_recorded(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    target = tmp_path / "target"
+    target.mkdir()
+    (target / "app.py").write_text("x = 1\n")
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    _fake_semgrep(bin_dir)
+    monkeypatch.setenv("PATH", str(bin_dir))
+
+    report = seeders.seed_target(target, tmp_path / "seeds", tools=("semgrep",))
+
+    assert report.skipped == []
+    assert len(report.tool_runs) == 1
+    run = report.tool_runs[0]
+    assert run["tool"] == "semgrep"
+    assert run["version"] == seeders.TOOL_PINS["semgrep"]
+    assert run["exit_code"] == 0
+    assert run["argv"][0] == "semgrep"
+    assert "--metrics=off" in run["argv"]
+    assert run["artifacts"][0]["sha256"] is not None
+    assert len(report.seeds) == 1
+    assert report.seeds[0].kind == "sast"
+    assert report.seeds[0].line == 9
+
+
 def test_run_tool_records_exit_code_and_artifact_hash(tmp_path: Path) -> None:
     artifact = tmp_path / "out.json"
     artifact.write_text("{}")
@@ -128,8 +199,12 @@ def test_seed_target_skips_missing_and_records_present(
 
     report = seeders.seed_target(target, out_dir)
 
-    # osv-scanner is absent from the fake PATH: skipped, never faked.
-    assert report.skipped == [{"tool": "osv-scanner", "reason": "not installed"}]
+    # osv-scanner and semgrep are absent from the fake PATH: skipped,
+    # never faked.
+    assert report.skipped == [
+        {"tool": "osv-scanner", "reason": "not installed"},
+        {"tool": "semgrep", "reason": "not installed"},
+    ]
     # gitleaks ran: exactly one tool_run, exit 1 (findings), hashed artifact.
     assert len(report.tool_runs) == 1
     run = report.tool_runs[0]

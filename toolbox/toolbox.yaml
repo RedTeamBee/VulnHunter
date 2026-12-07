@@ -81,3 +81,7 @@ layers:
         version: "0.24.3"
         license: MIT
         layer: vh-base
+      - name: semgrep
+        version: "1.100.0"
+        license: LGPL-2.1-only
+        layer: vh-base
