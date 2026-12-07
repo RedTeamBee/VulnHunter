@@ -24,6 +24,7 @@ import sys
 from pathlib import Path
 
 from vulnhunter_common import (
+    bounty,
     chains,
     coordinates,
     difftest,
@@ -711,6 +712,45 @@ def cmd_sandbox(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_bounty(args: argparse.Namespace) -> int:
+    try:
+        scope = bounty.load_scope(Path(args.scope))
+        report: dict = {"program": scope.program, "scope": scope.as_dict()}
+        if args.target:
+            report["recon"] = bounty.recon_plan(scope, args.target)
+        if args.findings:
+            findings = bounty.load_json_list(Path(args.findings), "findings")
+            submissions = (
+                bounty.load_json_list(Path(args.submissions), "submissions")
+                if args.submissions else []
+            )
+            report["dedup"] = bounty.check_submissions(findings, submissions)
+        if args.evidence:
+            body = json.loads(Path(args.evidence).read_text(encoding="utf-8"))
+            report["evidence"] = bounty.build_evidence_bundle(
+                str(body.get("finding") or ""), body.get("artifacts") or {}
+            )
+    except (ValueError, OSError, json.JSONDecodeError) as exc:
+        print(str(exc), file=sys.stderr)
+        return 2
+    if args.json:
+        print(json.dumps(report, indent=2))
+    else:
+        print(f"program: {scope.program}")
+        for verdict in report.get("recon", {}).get("targets", []):
+            state = "in scope" if verdict["in_scope"] else "OUT"
+            print(f"{verdict['target']}: {state} ({verdict['reason']})")
+        for invocation in report.get("recon", {}).get("invocations", []):
+            print(f"recon: {' '.join(invocation['argv'])}")
+        for item in report.get("dedup", []):
+            print(f"finding #{item['number']}: {item['status']} ({item['reason']})")
+        if "evidence" in report:
+            for artifact in report["evidence"]["artifacts"]:
+                print(f"evidence {artifact['kind']}: {artifact['path']} sha256 {artifact['sha256'][:12]}... ({artifact['size']} bytes)")
+    duplicates = [d for d in report.get("dedup", []) if d["status"] == "duplicate"]
+    return 1 if duplicates else 0
+
+
 def cmd_check_skills(args: argparse.Namespace) -> int:
     """Verify installed skills against the source checkout they claim.
 
@@ -1066,6 +1106,18 @@ def build_parser() -> argparse.ArgumentParser:
     fuzz_cmd.add_argument("--out", default=None, help="write minimized reproducers (crash-NNN.bin) to this directory")
     fuzz_cmd.add_argument("--json", action="store_true", help="machine-readable report")
     fuzz_cmd.set_defaults(func=cmd_fuzz)
+
+    bounty_cmd = sub.add_parser(
+        "bounty",
+        help="check targets against a bounty scope, render rate-capped recon, dedup findings against submissions, bundle evidence",
+    )
+    bounty_cmd.add_argument("--scope", required=True, help="bounty scope artifact (JSON: program, include, exclude, rate_caps)")
+    bounty_cmd.add_argument("--target", action="append", default=None, help="target to scope-check and plan recon for (repeatable)")
+    bounty_cmd.add_argument("--findings", default=None, help="findings list (JSON) to dedup against the submissions store")
+    bounty_cmd.add_argument("--submissions", default=None, help="submissions store (JSON) for dedup")
+    bounty_cmd.add_argument("--evidence", default=None, help="evidence spec (JSON: finding + artifacts by kind) to hash into a bundle")
+    bounty_cmd.add_argument("--json", action="store_true", help="machine-readable report")
+    bounty_cmd.set_defaults(func=cmd_bounty)
 
     scaffold_inputs = sub.add_parser(
         "scaffold-inputs",
