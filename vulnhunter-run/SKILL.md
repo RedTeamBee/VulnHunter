@@ -500,6 +500,52 @@ because a patch measured against itself can only report no
 change. You MUST NOT treat a same-commit configuration as a
 passing gate.
 
+## Fuzzing: seeded campaigns with minimized reproducers
+
+Some defects only surface under malformed input. The fuzzing
+runner is `vh fuzz`; it does not talk to a model. A campaign is a
+versioned JSON configuration — the target command, a PRNG seed,
+an iteration budget, a per-run timeout, and the exit codes that
+count as success — run over a seed corpus: the corpus runs
+exactly as given first, then seeded mutations fill the remaining
+budget. Every choice derives from the seed, so the same
+configuration, corpus, and target reproduce the same runs in the
+same order. Crashes are deduplicated by signature, and each
+distinct crash is minimized before it is recorded.
+
+**Fuzz targets that parse untrusted input.** When a hunt target
+exposes a parser, decoder, or other input-handling surface, run
+`vh fuzz --config <campaign-config> --corpus <corpus-dir> --out <artifact-dir>`
+with a corpus of representative inputs. A crashing seed is a
+finding, not a warm-up: you MUST report a crash found by the
+unmutated corpus with the same weight as one found by mutation,
+because the shipped inputs already reach the defect.
+
+**The reproducer is the PoC artifact.** Each distinct crash is
+recorded with the minimized input that still reproduces it,
+written to the output directory as a `crash-NNN.bin` artifact
+with its SHA-256. You SHOULD attach that minimized reproducer to
+the finding it supports as its PoC artifact, and you MUST report
+the campaign's seed and configuration alongside it, so the run
+that produced it can be repeated exactly.
+
+**Partial minimization is named, never hidden.** Minimization is
+budgeted; when the budget runs out the report marks the crash
+`minimize_complete: false`. You MUST NOT describe a reproducer
+with that mark as fully reduced, because a smaller reproducer may
+still exist and the artifact's size is part of its evidence.
+
+**A crash is evidence, not confirmation.** A campaign crash shows
+the target failed on an input; it does not by itself establish an
+exploitable vulnerability, and deduplication by signature is a
+triage key, not a root-cause proof — two crashes sharing a
+signature may differ in cause. A crash MUST pass the ordinary
+execution-backed confirmation before it is reported as a
+confirmed finding. Symmetrically, a clean campaign is bounded by
+its corpus and budget: you MUST NOT report a campaign with no
+crashes as evidence that the target handles its inputs safely,
+only that no crash was found within the runs performed.
+
 ## Headless lab use
 
 A batch runner sets `VULNHUNT_HOST_CMD` to this harness's headless one-shot.
