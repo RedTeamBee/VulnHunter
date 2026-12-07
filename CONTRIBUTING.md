@@ -25,7 +25,7 @@ Each Python component is a self-contained subtree with its own `pyproject.toml`;
 there is no root package. Install and test whichever component you're changing:
 
 ```bash
-git clone https://github.com/nealbridges/VulnHunter.git
+git clone https://github.com/RedTeamBee/VulnHunter.git
 cd VulnHunter
 
 # dev harness (batch + benchmark tooling)
