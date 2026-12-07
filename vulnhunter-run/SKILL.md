@@ -546,6 +546,59 @@ its corpus and budget: you MUST NOT report a campaign with no
 crashes as evidence that the target handles its inputs safely,
 only that no crash was found within the runs performed.
 
+## Bug-bounty pack: scope first, dedup before reporting, evidence on submission
+
+On a bounty program the scope artifact is the boundary of the
+work. The pack runner is `vh bounty`; it does not talk to a
+model. A scope artifact is a versioned JSON document — the
+program name, include and exclude patterns (a host, a
+`*.wildcard`, a host:port, or a CIDR range), and per-tool rate
+caps in requests per second. Exclusions always win over
+inclusions, a wildcard does not cover its apex, and a target
+matching no inclusion is out of scope. For in-scope targets the
+runner renders the recon plan in the pack's order, with each
+scope cap wired into the tool's own rate flag; a cap naming a
+tool with no known rate flag is an error, never a silent no-op.
+
+**Scope before any active tool.** Before any active recon or
+scanning tool runs against a bounty target, check the target
+with `vh bounty --scope <scope-artifact> --target <target>` and
+execute the rendered recon plan rather than a hand-assembled
+invocation. A target the check reports out of scope MUST NOT be
+probed, and every out-of-scope target MUST be reported to the
+user with its reason, because an unreported skip reads the same
+as a target never considered.
+
+**Rate caps are part of the plan.** The rendered invocations
+carry the scope's rate caps in each tool's own rate flag, so
+the program's traffic limits are enforced by the commands
+themselves. You MUST NOT run a recon tool against a bounty
+target above the rate its scope cap sets.
+
+**Dedup before the report is generated.** A finding is
+fingerprinted over its normalized target, its canonical class,
+and its parameter, and checked against the submissions store:
+an exact fingerprint match is a duplicate, and the same host
+and class at a different coordinate, or a title-token overlap
+of 0.8 or more on the same host, is flagged near-duplicate.
+Before a finding's report is generated for submission, run
+`vh bounty --scope <scope-artifact> --findings <findings> --submissions <submissions-store>`.
+A finding the check reports as a duplicate MUST NOT be
+submitted again. A near-duplicate flag never suppresses the
+finding: you SHOULD report the flag and its reason to the user
+alongside the finding, because whether a near-duplicate is the
+same defect is the operator's judgment, not the check's.
+
+**Evidence is bundled on submission.** When a finding is
+submitted, build its evidence bundle with
+`vh bounty --scope <scope-artifact> --evidence <evidence-spec>`:
+every named artifact — the HAR capture, a screenshot, a
+transcript, the PoC, the report — is recorded with its SHA-256
+and size, and a missing file or an unknown artifact kind is an
+error, not a skipped entry. You SHOULD attach the bundle's
+artifact hashes to the submission record, so the evidence as
+submitted can be told apart from the evidence as later edited.
+
 ## Headless lab use
 
 A batch runner sets `VULNHUNT_HOST_CMD` to this harness's headless one-shot.
