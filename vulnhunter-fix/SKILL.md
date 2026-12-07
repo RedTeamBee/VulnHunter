@@ -138,7 +138,7 @@ The check is a courtesy gate, not a hard one — except when SHAs are confirmed 
 ```bash
 python3 "${SKILL_DIR}/scripts/preflight.py"
 ```
-If any check fails, stop and report the failure to the user. Preflight only validates LOCAL state (tool versions, disk, working-tree-cleanness, etc.) — it does not check network or `gh` auth because Python subprocesses can't reliably reach GitHub in some target environments.
+If any check fails, stop and report the failure to the user. Preflight only validates LOCAL state (tool versions, disk, working-tree-cleanness, etc.) — it does not check network or `gh` auth because Python subprocesses can't reliably reach GitHub in some target environments. The preflight's parallel-slot recommendation caps at `VULNHUNT_FIX_MAX_PARALLEL_SLOTS` concurrent fix workers (default 8); raise it on machines with CPU and memory headroom.
 
 **Step 1b: Verify `gh` auth via Bash.**
 ```bash

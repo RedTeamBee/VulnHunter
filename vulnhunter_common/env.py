@@ -83,12 +83,12 @@ REGISTRY: tuple[EnvVar, ...] = (
     # --- parallelism (operator-tunable; defaults preserve shipped behavior) ---
     EnvVar(
         "VULNHUNT_MAX_SUBAGENTS",
-        "Default ceiling on concurrently running subagents for any skill phase that fans work out to subagents. Phases with their own variable (e.g. VULNHUNT_PHASE2_WAVE_SIZE) fall back to this value. Raise it when the harness's models have the headroom (e.g. locally served models); lower it under tight API rate limits.",
+        "Default ceiling on concurrently running subagents for any skill phase that fans work out to subagents. Phases with their own variable (e.g. VULNHUNT_TRACE_WAVE_SIZE) fall back to this value. Raise it when the harness's models have the headroom (e.g. locally served models); lower it under tight API rate limits.",
         (OWNER_SKILLS,),
         default="6",
     ),
     EnvVar(
-        "VULNHUNT_PHASE2_WAVE_SIZE",
+        "VULNHUNT_TRACE_WAVE_SIZE",
         "Phase 2 trace-agent wave size: how many trace agents the orchestrator dispatches in a single wave before waiting for their results files. Falls back to VULNHUNT_MAX_SUBAGENTS, then to 6.",
         (OWNER_SKILLS,),
     ),
@@ -227,7 +227,7 @@ CORE_DOCUMENTED = frozenset(
         "VULNHUNT_HOST_CMD",
         "VULNHUNT_MODEL",
         "VULNHUNT_MAX_SUBAGENTS",
-        "VULNHUNT_PHASE2_WAVE_SIZE",
+        "VULNHUNT_TRACE_WAVE_SIZE",
     }
 )
 

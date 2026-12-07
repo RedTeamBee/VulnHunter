@@ -42,8 +42,8 @@ the register in the same commit (enforced by test_skill_contracts.py).
 | VH-HUNT-032 | `vulnhunt/phases/phase2_class_nav.md:158` | must | The fix must fail closed. |
 | VH-HUNT-033 | `vulnhunt/phases/phase2_class_nav.md:204` | must | Every request body input must pass through that gate. |
 | VH-HUNT-034 | `vulnhunt/phases/phase2_class_nav.md:207` | should | This differs from mass assignment in that the field may be explicitly defined on the DTO but should be restricted by role — the code just doesn't enforce role-based field filtering. |
-| VH-HUNT-035 | `vulnhunt/phases/phase2_hunt.md:119` | must | IMPORTANT: Your return message must be under 20 words. |
-| VH-HUNT-036 | `vulnhunt/phases/phase2_hunt.md:244` | must | The total must equal the input inventory count from Phase 1. |
+| VH-HUNT-035 | `vulnhunt/phases/phase2_hunt.md:125` | must | IMPORTANT: Your return message must be under 20 words. |
+| VH-HUNT-036 | `vulnhunt/phases/phase2_hunt.md:250` | must | The total must equal the input inventory count from Phase 1. |
 | VH-HUNT-037 | `vulnhunt/phases/phase2_shared.md:19` | must | You must exhaust every consumer before concluding SAFE — one consumer being safe does NOT clear others. |
 | VH-HUNT-038 | `vulnhunt/phases/phase2_shared.md:99` | must | **Completeness check after all inputs are traced:** Every row in the inventory must have a disposition. |
 | VH-HUNT-039 | `vulnhunt/phases/phase2_shared.md:115` | must | But every input must be resolved. |

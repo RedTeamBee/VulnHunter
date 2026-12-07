@@ -97,3 +97,11 @@ A batch runner sets `VULNHUNT_HOST_CMD` to this harness's headless one-shot.
 That program receives the prompt file path as its last argument and writes
 its transcript to stdout. `vh host <prompt-file>` is the only launcher.
 There is no default command.
+
+Parallelism is configuration, not a constant of the methodology. The
+Phase 2 trace-agent wave size is `VULNHUNT_TRACE_WAVE_SIZE`, falling back
+to `VULNHUNT_MAX_SUBAGENTS`, falling back to 6; the local harness runners
+take `VULNHUNT_SCAN_WORKERS` (default 5, `--max-workers` overrides). Set
+these in the environment of the process that launches the hunt. Defaults
+preserve the shipped behavior; raise them when the harness's models have
+the headroom. See `docs/configuration.md` for the full knob list.
