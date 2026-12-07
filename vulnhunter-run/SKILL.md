@@ -298,6 +298,44 @@ would have without the validators. A class with no validator is
 reported inconclusive with that reason named; you MUST NOT treat
 the absence of a validator as evidence for or against the finding.
 
+## Variant analysis: past fixes as targeting input
+
+A defect a project already fixed once often survives somewhere the
+fix did not reach. The runner is `vh variants`; it does not talk to
+a model. It mines the checkout's own git history for security-fix
+commits (a commit counts when its subject or body names a CVE or CWE
+identifier or carries a strong security keyword, and the matched
+signals are recorded), extracts the code lines those fixes removed,
+and searches the current tree for lines with the same normalized
+shape. Each match is a variant candidate carrying its source fix
+commit as provenance; a pattern that matches nothing is reported as
+unmatched.
+
+**Mine before the hunt's recon is settled.** When the target is a
+git checkout with history, you MUST run `vh variants <checkout>
+--out <candidates-file>` during Phase 1, so the candidates feed the
+hunt's recon inputs alongside the other targeting material. You
+SHOULD report the mined fix commits and the unmatched patterns to
+the user, because a pattern that matched nothing is evidence the
+fix reached everywhere this check can see, and hiding it makes the
+coverage claim unauditable.
+
+**Candidates are targeting input, never findings.** A variant
+candidate means the shape a fix once removed survives at that
+coordinate; it says nothing about reachability or exploitability.
+You MUST NOT report a variant candidate as a finding, and every
+candidate MUST pass through the ordinary hunt stages and
+execution-backed confirmation exactly like a candidate from any
+other source before it is reported as confirmed. When a candidate
+is reported onward, you SHOULD cite its source fix commit, because
+that provenance is what distinguishes a variant lead from a guess.
+
+**Shallow history is a stated limit, not a silent one.** A checkout
+with little or no history yields few or no candidates. You MUST NOT
+treat an empty candidate list from a shallow or history-free
+checkout as evidence that no variants exist; you SHOULD say the
+history was too thin to mine when that is the case.
+
 ## Headless lab use
 
 A batch runner sets `VULNHUNT_HOST_CMD` to this harness's headless one-shot.
