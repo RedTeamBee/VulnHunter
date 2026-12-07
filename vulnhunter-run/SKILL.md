@@ -179,6 +179,47 @@ of re-typing the findings, because re-typing loses the ingest
 numbering and provenance. Candidates without coordinates enter the
 debate as records from the ingest report, not as candidate lines.
 
+## Cross-repository topology: estate map and invariants
+
+A system that spans several repositories is not understood from any
+one checkout. The deterministic record of the whole estate is the
+topology artifact, maintained with `vh topology` and
+`vh topology-check`; neither command talks to a model.
+
+**Create and fill.** When a hunt covers more than one repository,
+create the artifact with
+`vh topology <checkout>... --out <topology-path>`, naming every
+checkout in the estate. The command writes a skeleton that binds
+each repository to its current commit. You MUST fill in the
+skeleton's components, edges, and invariants from the estate's recon
+before the artifact is used, because the skeleton alone describes no
+system. Store the artifact at a stable path outside the results
+directories, so later hunts check against the same file.
+
+**Check before hunting.** Before a hunt relies on an existing
+artifact, you MUST run
+`vh topology-check <topology-path> <root>`, where the root holds one
+checkout per declared repository, named by repository. The check
+names each repository current, drifted, missing, or not-a-repo, and
+exits non-zero unless all are current. You MUST NOT treat a drifted
+artifact as current, because its edges and invariants were recorded
+against other commits. For every drifted repository, you SHOULD
+review what changed since the recorded commit and update the
+artifact's components, edges, and invariants before rebinding it
+with a fresh `vh topology` run.
+
+**Invariants as hunt input.** Feed the filled artifact to the hunt's
+recon and candidate stages as context alongside the per-repository
+inventories. Each invariant is a principal-action-object statement
+about the whole estate, and the hunt MUST consider every invariant
+that spans a repository in scope, because a cross-repository rule
+cannot be checked from inside one tree. A candidate that would
+violate an invariant MUST be reported with the invariant's id cited,
+so the finding traces to the rule it breaks. An invariant the recon
+shows to be already false in the code as written MUST be surfaced to
+the user as a finding candidate in its own right, not silently
+dropped from the artifact.
+
 ## Headless lab use
 
 A batch runner sets `VULNHUNT_HOST_CMD` to this harness's headless one-shot.
