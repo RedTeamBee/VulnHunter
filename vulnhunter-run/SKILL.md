@@ -86,7 +86,18 @@ The `vh` commands do not talk to a model.
    `vh write-manifest <results-dir>`. Then run
    `vh validate-manifest <results-dir>`. If validation fails, stop and report
    the error. Do not hand-edit the manifest to force a pass.
-5. **Stop.** Tell the user the results path and whether the manifest
+5. **Receipts and SARIF.** When the manifest carries findings, bind them
+   to the code they were found in: run `vh receipts <results-dir>` (it
+   records the target commit and the SHA-256 of every referenced source
+   file per finding), then `vh validate-manifest <results-dir>` again.
+   Emit SARIF for downstream tooling with
+   `vh sarif <results-dir> -o <results-dir>/findings.sarif`. Both commands
+   are deterministic — no model calls. On a later visit to the same
+   target, `vh re-review <prior-results-dir>` diffs the stored receipts
+   against the current checkout and names the findings that need
+   revalidation; a re-checked finding records a revalidation verdict
+   (still reproducible / fixed / cannot confirm).
+6. **Stop.** Tell the user the results path and whether the manifest
    validated. Publishing and GitHub issue filing are separate; do them only
    when the user asked, and use `git` and `gh` directly. Do not claim an
    issue was filed unless `gh` printed the URL.
@@ -105,3 +116,11 @@ take `VULNHUNT_SCAN_WORKERS` (default 5, `--max-workers` overrides). Set
 these in the environment of the process that launches the hunt. Defaults
 preserve the shipped behavior; raise them when the harness's models have
 the headroom. See `docs/configuration.md` for the full knob list.
+
+Models are per-role configuration too. `VULNHUNT_MODEL` is the default
+seat; `VULNHUNT_MODEL_HUNT`, `VULNHUNT_MODEL_VERIFY`, `VULNHUNT_MODEL_POC`,
+`VULNHUNT_MODEL_FIX`, and `VULNHUNT_MODEL_SWEEP` override it for the hunt,
+verify, PoC/impact, fix, and sweep seats respectively. A batch runner
+sets these in the environment of the process that launches the hunt, so a
+run can hunt on one model and verify on another — including a locally
+served one — without editing the skills.

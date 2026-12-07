@@ -79,8 +79,8 @@ def structural_errors(body: Any) -> list[str]:
         if key not in body:
             errors.append(f"missing key: {key}")
     version = body.get("schema_version")
-    if version != "1":
-        errors.append('schema_version must be "1"')
+    if version != "2":
+        errors.append('schema_version must be "2"')
     scan_id = body.get("scan_id")
     if not (isinstance(scan_id, str) and "_VULNHUNT_RESULTS_" in scan_id):
         errors.append("scan_id must contain _VULNHUNT_RESULTS_")

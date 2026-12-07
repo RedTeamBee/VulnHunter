@@ -109,7 +109,7 @@ def test_manifest_schema_fields_present(results_dir: Path) -> None:
         "failed",
     ):
         assert key in body
-    assert body["schema_version"] == "1"
+    assert body["schema_version"] == "2"
     assert body["scan_id"] == results_dir.name
     assert body["cost_usd"] == 0
 

@@ -77,7 +77,7 @@ def write_manifest(
         return
 
     manifest = {
-        "schema_version": "1",
+        "schema_version": "2",
         "scan_id": scan_id,
         "agent_exit_code": agent_exit_code,
         "cost_usd": totals.cost_usd,

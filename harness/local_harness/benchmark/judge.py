@@ -13,6 +13,7 @@ from local_harness.config import (
     JUDGE_RETRY_MAX_BACKOFF,
     JUDGE_TIMEOUT,
     MODEL,
+    MODEL_VERIFY,
 )
 from local_harness.scan import _is_regular_file
 
@@ -65,12 +66,12 @@ def judge_findings_batch(results_report, findings, model=None):
     Args:
         results_report: Content of the scanner's README.md
         findings: List of benchmark finding dicts (finding_id, type, description)
-        model: Model to use (defaults to config.MODEL)
+        model: Model to use (defaults to the verify seat, config.MODEL_VERIFY)
 
     Returns: List of judgment dicts, one per finding.
     """
     if model is None:
-        model = MODEL
+        model = MODEL_VERIFY or MODEL
 
     findings_text = "\n\n".join(
         [
@@ -161,7 +162,9 @@ def _invoke_judge(prompt, model):
             "R", (), {"returncode": 2, "stdout": "", "stderr": "VULNHUNT_BASE_URL is not set"}
         )()
     if not model:
-        model = os.environ.get("VULNHUNT_MODEL", "")
+        model = os.environ.get("VULNHUNT_MODEL_VERIFY", "") or os.environ.get(
+            "VULNHUNT_MODEL", ""
+        )
     if not model:
         return type(
             "R", (), {"returncode": 2, "stdout": "", "stderr": "VULNHUNT_MODEL is not set"}

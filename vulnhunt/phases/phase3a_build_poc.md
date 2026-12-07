@@ -55,7 +55,8 @@ The probe column copies the Phase 2b `probe:` text verbatim. Run it, then fill
 Outcomes:
 
 1. **Probe confirms the attack** → CONFIRMED: assign a VULN-NNN, build the PoC,
-   set `Evidence: executed-probe`. "The attack" means the probe drives an
+   set `Evidence: executed-probe`. The promoted PoC is then subject to the
+   N-of-N reproduction rule in Phase 3a Validation below. "The attack" means the probe drives an
    **attacker-controlled input across a trust boundary**. A probe that sets a
    dependency's *output* directly (a forged or mocked service response, a stubbed
    return value, a redirect or header from a server the attacker does not
@@ -166,8 +167,19 @@ After writing each PoC:
    finding cannot be reported as Confirmed.
 2. **Execute it in the recorded runtime** (or record the static trace if
    `Runtime: static`), and paste the output into the wrapper `.md`
-3. Verify the call chain from input source to sink using the forward trace
+3. **Reproduce deterministically (N-of-N).** Re-run the PoC in the recorded
+   runtime until it has run N times in total, where N is
+   `VULNHUNT_REPRO_REQUIRED_RUNS` (default 3). Record every run's outcome in
+   the wrapper as `Reproduction: k/N`. The finding is CONFIRMED only when
+   k = N — every re-run reproduced the same impact. A PoC that succeeds at
+   least once but not N-of-N is a **lead**: record it as a lead in
+   `phase3_output.md` with its reproduction count; it does not proceed as a
+   confirmed finding and is reported with the Unverified section. A PoC that
+   never succeeds is a failed PoC — fix the PoC, or the finding returns to
+   Phase 2b as disproved by `executed-probe`. Static-trace findings are
+   exempt: there is no execution to repeat; the trace is the artifact.
+4. Verify the call chain from input source to sink using the forward trace
    already performed — use Grep to confirm any steps you're uncertain about
-4. Confirm the printed/observed outcome matches the wrapper's impact statement.
+5. Confirm the printed/observed outcome matches the wrapper's impact statement.
    If the run shows a different outcome than the PoC predicted, the PoC was
    wrong — fix the PoC, do not reinterpret the output.

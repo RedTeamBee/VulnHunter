@@ -1,8 +1,9 @@
 """Deterministic operator commands for a VulnHunter run.
 
 The host harness runs the hunt. This module clones, writes and checks the
-scan manifest, and launches whatever headless command that harness already
-uses. It does not import a model SDK and it does not name a harness.
+scan manifest, attaches and diffs reproducibility receipts, emits SARIF,
+and launches whatever headless command that harness already uses. It does
+not import a model SDK and it does not name a harness.
 
 The manifest this module writes is a stub: it records the agent exit code
 and schema shape, but never findings. Findings are populated by the
@@ -21,9 +22,9 @@ import subprocess
 import sys
 from pathlib import Path
 
-from vulnhunter_common import gitops, hostcmd, manifest
+from vulnhunter_common import gitops, hostcmd, manifest, receipts
 
-from . import check_phase, scaffold, skill_check
+from . import check_phase, sarif, scaffold, skill_check
 
 _SCAN_ID = re.compile(r"^.+_VULNHUNT_RESULTS_.+$")
 _EXIT_OK = {0, 1, 2, 3, 4}
@@ -77,7 +78,7 @@ def _manifest_body(results: Path, exit_code: int | None) -> dict:
     if exit_code not in _EXIT_OK:
         exit_code = 1
     return {
-        "schema_version": "1",
+        "schema_version": "2",
         "scan_id": results.name,
         "agent_exit_code": exit_code,
         "cost_usd": 0,
@@ -104,8 +105,8 @@ def _validate(body: dict) -> list[str]:
         for key in ("schema_version", "scan_id", "agent_exit_code", "cost_usd"):
             if key not in body:
                 errors.append(f"missing {key}")
-        if body.get("schema_version") != "1":
-            errors.append('schema_version must be "1"')
+        if body.get("schema_version") != "2":
+            errors.append('schema_version must be "2"')
         if body.get("agent_exit_code") not in _EXIT_OK:
             errors.append("agent_exit_code must be 0, 1, 2, 3, or 4")
         cost = body.get("cost_usd")
@@ -152,6 +153,79 @@ def cmd_validate_manifest(args: argparse.Namespace) -> int:
         print("\n".join(errors), file=sys.stderr)
         return 1
     print(f"ok {path}")
+    return 0
+
+
+def _load_manifest(results: Path) -> tuple[Path, dict] | None:
+    """Resolve a results dir (or manifest path) to (manifest path, body)."""
+    path = results if results.is_file() else results / "scan_manifest.json"
+    try:
+        return path, json.loads(path.read_text())
+    except (OSError, json.JSONDecodeError) as exc:
+        print(f"cannot read manifest: {exc}", file=sys.stderr)
+        return None
+
+
+def _target_root(args: argparse.Namespace, results: Path) -> Path:
+    if args.target:
+        return Path(args.target).resolve()
+    # Results directories live at the target checkout's root.
+    return (results if results.is_dir() else results.parent).parent.resolve()
+
+
+def cmd_receipts(args: argparse.Namespace) -> int:
+    results = Path(args.results)
+    loaded = _load_manifest(results)
+    if loaded is None:
+        return 2
+    path, body = loaded
+    target = _target_root(args, results)
+    count = receipts.attach_receipts(body, target)
+    errors = _validate(body)
+    if errors:
+        print("\n".join(errors), file=sys.stderr)
+        return 2
+    manifest.write_manifest_atomic(path, body)
+    print(f"attached receipts to {count} finding(s) in {path} (target: {target})")
+    return 0
+
+
+def cmd_re_review(args: argparse.Namespace) -> int:
+    results = Path(args.results)
+    loaded = _load_manifest(results)
+    if loaded is None:
+        return 2
+    _path, body = loaded
+    target = _target_root(args, results)
+    report = receipts.re_review(body, target)
+    stale = [r for r in report if r["status"] != "current"]
+    if args.json:
+        print(json.dumps(report, indent=2))
+    else:
+        for record in report:
+            line = f"{record['id'] or '(no id)'}: {record['status']}"
+            if record["changes"]:
+                line += " — " + "; ".join(record["changes"])
+            print(line)
+        if stale:
+            print(
+                f"{len(stale)} finding(s) need revalidation", file=sys.stderr
+            )
+    return 1 if stale else 0
+
+
+def cmd_sarif(args: argparse.Namespace) -> int:
+    loaded = _load_manifest(Path(args.path))
+    if loaded is None:
+        return 2
+    _path, body = loaded
+    text = json.dumps(sarif.build_sarif(body), indent=2, sort_keys=True) + "\n"
+    if args.out:
+        out = Path(args.out)
+        out.write_text(text, encoding="utf-8")
+        print(out)
+    else:
+        print(text, end="")
     return 0
 
 
@@ -275,6 +349,38 @@ def build_parser() -> argparse.ArgumentParser:
     check = sub.add_parser("validate-manifest", help="check a scan_manifest.json")
     check.add_argument("manifest")
     check.set_defaults(func=cmd_validate_manifest)
+
+    attach = sub.add_parser(
+        "receipts",
+        help="attach reproducibility receipts (target commit + referenced-file hashes) to a manifest's findings",
+    )
+    attach.add_argument("results", help="results directory (or its scan_manifest.json)")
+    attach.add_argument(
+        "--target",
+        default=None,
+        help="target checkout the scan ran against (default: the results directory's parent)",
+    )
+    attach.set_defaults(func=cmd_receipts)
+
+    review = sub.add_parser(
+        "re-review",
+        help="diff manifest receipts against the current target and name findings that need revalidation",
+    )
+    review.add_argument("results", help="results directory (or its scan_manifest.json)")
+    review.add_argument(
+        "--target",
+        default=None,
+        help="target checkout to diff against (default: the results directory's parent)",
+    )
+    review.add_argument("--json", action="store_true", help="machine-readable report")
+    review.set_defaults(func=cmd_re_review)
+
+    sarif_cmd = sub.add_parser(
+        "sarif", help="emit SARIF 2.1.0 for a scan manifest (deterministic; no model calls)"
+    )
+    sarif_cmd.add_argument("path", help="results directory (or its scan_manifest.json)")
+    sarif_cmd.add_argument("-o", "--out", default=None, help="write to this file instead of stdout")
+    sarif_cmd.set_defaults(func=cmd_sarif)
 
     scaffold_inputs = sub.add_parser(
         "scaffold-inputs",

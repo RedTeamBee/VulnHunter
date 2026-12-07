@@ -28,10 +28,17 @@ NOT get their own summary-table rows.
 
 ### Summary
 
-| ID | Title | CWE | Severity | Runtime | Exploit Test | Measured Impact | Status |
-|---|---|---|---|---|---|---|---|
-| VULN-001 | [title] | CWE-XXX | High+/High/Medium/Low/Informational | docker:image@tag / in-process:desc / static | PASS/PASS (static)/FAIL | [the number in the class's impact unit] | Confirmed/Fixed/Verified |
-| ... | ... | ... | ... | ... | ... | ... | ... |
+| ID | Title | CWE | Severity | CVSS v4 | Runtime | Exploit Test | Measured Impact | Status |
+|---|---|---|---|---|---|---|---|---|---|
+| VULN-001 | [title] | CWE-XXX | High+/High/Medium/Low/Informational | CVSS:4.0/... (score) | docker:image@tag / in-process:desc / static | PASS/PASS (static)/FAIL | [the number in the class's impact unit] | Confirmed/Fixed/Verified |
+| ... | ... | ... | ... | ... | ... | ... | ... | ... |
+
+Every finding also carries a **CVSS v4** vector and base score beside the
+native severity tier: score the finding with the CVSS v4.0 calculator
+semantics (attack vector/complexity, privileges, impact on the vulnerable
+and subsequent systems) and record the full vector string — the tier stays
+the primary severity signal; the vector is the interoperable one (it is
+what `vh sarif` emits and what the scan manifest records).
 
 A finding whose Runtime is `static` reports its test as `PASS (static)`: the test asserted source text, it
 did not execute an attack. Never write a bare `PASS` for it.
@@ -43,9 +50,10 @@ victim-tenant rows; 17 rejected fail-closed"), never the mechanism sentence.
 
 **Confirmed invariant**: a row cannot be marked `Confirmed` unless it has (a)
 an executed artifact in the recorded runtime — or a static trace where the
-finding's recorded runtime is `static`, with its justification — and (b) a
-Measured Impact number. A Confirmed row missing either is incomplete: go back
-to Phase 3a/3b, do not narrate past the gap.
+finding's recorded runtime is `static`, with its justification — (b) a
+Measured Impact number, and (c) for executed findings, a reproduction record
+of N/N under the N-of-N rule (Phase 3a Validation). A Confirmed row missing
+any of these is incomplete: go back to Phase 3a/3b, do not narrate past the gap.
 
 Then for each finding, provide the full detail:
 
@@ -56,6 +64,7 @@ Then for each finding, provide the full detail:
 | **Input** | inventory # and description |
 | **CWE** | CWE-XXX: [Name] |
 | **Severity** | High+/High/Medium/Low/Informational |
+| **CVSS v4** | CVSS:4.0/... vector string + base score |
 | **Location** | file:line (primary instance) |
 | **Entry Point** | ... |
 | **Data Flow** | source -> ... -> sink |
@@ -63,6 +72,7 @@ Then for each finding, provide the full detail:
 | **Attacker controls** | the PoC wrapper's `Attacker controls:` line |
 | **PoC** | `${VULNHUNT_DIR}/poc/VULN-NNN_description.md` |
 | **Exploit Test** | `${VULNHUNT_DIR}/exploit_tests/test_vuln_NNN.py` — PASS / PASS (static) / FAIL + reason |
+| **Reproduction** | `k/N` — the Phase 3a reproduction record (N/N for every executed Confirmed finding; static findings record `static`) |
 | **Measured Impact** | the Phase 3b block: unit, result, basis, denominator, negative space |
 | **Fix** | [inline diff or link] |
 | **Root Cause** | [shared root cause name, if this instance is part of a sweep group] |
@@ -226,7 +236,11 @@ and back to the README.
 
 Every Phase 2b `HOLD-UNVERIFIED` not promoted or disproved in Phase 3a goes here,
 under `## Unverified` — including Low HOLDs that never reached Phase 3a and HOLDs
-whose probe could not run.
+whose probe could not run. Phase 3a **leads** (PoC reproduced, but below the
+N-of-N bar) are listed here too, one entry each in the same format, headed
+`### [LEAD] VULN-NNN Title` with the reproduction count (`Reproduction: k/N`)
+in place of the probe lines: a lead is a real signal, reported as such, never
+counted as confirmed.
 
 **Cross-check before writing:** entries here + Phase 3a promotions + Phase 3a
 disproofs = Phase 2b HOLDs + the sweep's Held instances. A disproved HOLD is a

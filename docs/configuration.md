@@ -42,6 +42,47 @@ how many of those agents run *at once*, not how many exist — a large
 codebase with many partitions produces many agents either way, and the
 wave size decides whether they run six at a time or sixty.
 
+## Model seats
+
+One model does not have to run the whole hunt. Each role seat reads its
+own variable and falls back to `VULNHUNT_MODEL`:
+
+| Variable | Seat |
+|---|---|
+| `VULNHUNT_MODEL_HUNT` | Hunt — Phase 1 recon and Phase 2 trace agents. |
+| `VULNHUNT_MODEL_VERIFY` | Verify — Phase 2b adversarial verification. |
+| `VULNHUNT_MODEL_POC` | PoC — Phase 3a PoC construction and Phase 3b impact measurement. |
+| `VULNHUNT_MODEL_FIX` | Fix — Phase 3c fix drafting and the fix pipeline. |
+| `VULNHUNT_MODEL_SWEEP` | Sweep — Phase 3d sibling sweep. |
+
+Seats compose with the parallelism knobs: a sweep seat on a locally
+served model can run wide waves that a rate-limited hosted seat cannot.
+
+## Verification and reproduction
+
+| Variable | Default | Governs |
+|---|---|---|
+| `VULNHUNT_VERIFY_MODE` | `blind` | Phase 2b pass shape. `blind`: each candidate is verified by a fresh verifier that receives only an evidence packet (code excerpt, claim, current round statement) — no finder reasoning, tier, or peer findings; a packet that leaks forbidden context returns `BLIND_VIOLATION` and is respawned clean. `full`: the original procedure, one pass over all of Phase 2's output including consensus-skip. |
+| `VULNHUNT_REPRO_REQUIRED_RUNS` | `3` | The N in the N-of-N reproduction rule: a PoC confirms its finding only when it reproduces on all N re-runs in the recorded runtime. A PoC that reproduces fewer times is recorded as a lead with its count (`Reproduction: k/N`). |
+
+## Receipts, re-review, and SARIF
+
+Findings in the scan manifest can carry a **reproducibility receipt**:
+the target commit at scan time, the VulnHunter version, and the SHA-256
+of every source file the finding references. Three deterministic `vh`
+commands work with receipts and reports (no model calls):
+
+```bash
+vh receipts <results-dir>            # attach/refresh receipts on the manifest's findings
+vh re-review <results-dir>           # diff receipts vs the current checkout; name findings needing revalidation
+vh sarif <results-dir> -o out.sarif  # emit SARIF 2.1.0 (CVSS v4 vector and tier ride in result properties)
+```
+
+`vh re-review` exits 0 when every receipt still binds, 1 when one or more
+findings need revalidation. A re-checked finding records a revalidation
+verdict in the manifest: `still reproducible`, `fixed`, or
+`cannot confirm`.
+
 ## Scan-time variables
 
 | Variable | Meaning |

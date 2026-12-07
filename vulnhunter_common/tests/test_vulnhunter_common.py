@@ -319,7 +319,7 @@ def test_popen_streams_combined_output(tmp_path: Path) -> None:
 
 def _valid_manifest() -> dict:
     return {
-        "schema_version": "1",
+        "schema_version": "2",
         "scan_id": "repo_VULNHUNT_RESULTS_t1",
         "agent_exit_code": 0,
         "cost_usd": 0.0,
@@ -366,7 +366,7 @@ def test_validate_manifest_flags_non_list_findings() -> None:
 
 
 def test_structural_errors_list_missing_keys() -> None:
-    errors = manifest.structural_errors({"schema_version": "1"})
+    errors = manifest.structural_errors({"schema_version": "2"})
     assert errors[0].startswith("__fallback__")
     assert any("scan_id" in e for e in errors)
 

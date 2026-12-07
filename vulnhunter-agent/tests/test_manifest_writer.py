@@ -360,4 +360,4 @@ def test_manifest_readable_when_write_returns(results_dir: Path):
     # fully committed and parseable.
     text = (results_dir / "scan_manifest.json").read_text()
     parsed = json.loads(text)
-    assert parsed["schema_version"] == "1"
+    assert parsed["schema_version"] == "2"

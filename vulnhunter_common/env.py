@@ -110,11 +110,49 @@ REGISTRY: tuple[EnvVar, ...] = (
         (OWNER_FIX,),
         default="8",
     ),
+    # --- verification and reproduction ---
+    EnvVar(
+        "VULNHUNT_VERIFY_MODE",
+        "Phase 2b verification mode: 'blind' (default) gives the verifier only an evidence packet per candidate (code excerpt, claim, current round statement); 'full' gives the verifier all of Phase 2's output, the original procedure.",
+        (OWNER_SKILLS,),
+        default="blind",
+    ),
+    EnvVar(
+        "VULNHUNT_REPRO_REQUIRED_RUNS",
+        "Deterministic reproductions required for a CONFIRMED verdict: the PoC must succeed this many times out of this many re-runs in the recorded runtime. A PoC that succeeds fewer times stays a lead, recorded with its reproduction count.",
+        (OWNER_SKILLS,),
+        default="3",
+    ),
     # --- model selection ---
     EnvVar(
         "VULNHUNT_MODEL",
-        "Model id the harness runs the hunt with; also recorded into benchmark state for reproducibility (Phase 3 item 15).",
+        "Default model id for every role seat; also recorded into benchmark state for reproducibility (Phase 3 item 15). A VULNHUNT_MODEL_<ROLE> variable overrides it for that role.",
         (OWNER_HARNESS, OWNER_AGENT),
+    ),
+    EnvVar(
+        "VULNHUNT_MODEL_HUNT",
+        "Model id for the hunt seat (Phase 1 recon and Phase 2 trace agents). Falls back to VULNHUNT_MODEL.",
+        (OWNER_HARNESS, OWNER_SKILLS),
+    ),
+    EnvVar(
+        "VULNHUNT_MODEL_VERIFY",
+        "Model id for the verify seat (Phase 2b adversarial verification). Falls back to VULNHUNT_MODEL.",
+        (OWNER_HARNESS, OWNER_SKILLS),
+    ),
+    EnvVar(
+        "VULNHUNT_MODEL_POC",
+        "Model id for the PoC/impact seat (Phase 3a PoC construction, Phase 3b impact measurement). Falls back to VULNHUNT_MODEL.",
+        (OWNER_HARNESS, OWNER_SKILLS),
+    ),
+    EnvVar(
+        "VULNHUNT_MODEL_FIX",
+        "Model id for the fix seat (Phase 3c fix drafting and the vulnhunter-fix pipeline). Falls back to VULNHUNT_MODEL.",
+        (OWNER_HARNESS, OWNER_SKILLS),
+    ),
+    EnvVar(
+        "VULNHUNT_MODEL_SWEEP",
+        "Model id for the sweep seat (Phase 3d sibling sweep). Falls back to VULNHUNT_MODEL.",
+        (OWNER_HARNESS, OWNER_SKILLS),
     ),
     EnvVar(
         "VULNHUNT_ANTHROPIC_MODEL",
@@ -252,3 +290,21 @@ def require(name: str) -> str:
             f"for its contract ({REGISTRY_BY_NAME[name].purpose})"
         )
     return value
+
+
+#: Role seats that take their own model binding. Each role reads
+#: ``VULNHUNT_MODEL_<ROLE>`` and falls back to ``VULNHUNT_MODEL``.
+ROLES = ("HUNT", "VERIFY", "POC", "FIX", "SWEEP")
+
+
+def role_model(role: str, environ: dict[str, str] | None = None) -> str:
+    """Resolve the model id for a role seat.
+
+    ``VULNHUNT_MODEL_<ROLE>`` wins; ``VULNHUNT_MODEL`` is the fallback; an
+    empty string means neither is set (the harness default applies).
+    """
+    env = os.environ if environ is None else environ
+    role = role.upper()
+    if role not in ROLES:
+        raise KeyError(f"unknown role seat: {role} (expected one of {ROLES})")
+    return env.get(f"VULNHUNT_MODEL_{role}") or env.get("VULNHUNT_MODEL") or ""

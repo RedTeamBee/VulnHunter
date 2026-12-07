@@ -19,7 +19,7 @@
   "properties": {
     "schema_version": {
       "description": "Manifest schema version. Constant for this schema file; consumers fail-closed if it differs.",
-      "const": "1"
+      "const": "2"
     },
     "scan_id": {
       "description": "Per-scan identifier. Equals the results-directory basename: <repo>_VULNHUNT_RESULTS_<model>_<UTC-timestamp>.",
@@ -159,6 +159,79 @@
         "exploit_test_path": {
           "description": "Relative path to the exploit-test file inside the results directory, or null when absent.",
           "type": ["string", "null"]
+        },
+        "cvss_vector": { "$ref": "#/$defs/cvss_vector" },
+        "cvss_score": { "$ref": "#/$defs/cvss_score" },
+        "verdict": { "$ref": "#/$defs/verdict" },
+        "reproduction": { "$ref": "#/$defs/reproduction" },
+        "receipt": { "$ref": "#/$defs/receipt" }
+      }
+    },
+    "cvss_vector": {
+      "description": "CVSS v4.0 vector string for the finding, recorded beside the native severity tier (e.g. CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:N/SC:N/SI:N/SA:N). Empty string when the finding has not been scored.",
+      "type": "string",
+      "oneOf": [
+        { "pattern": "^CVSS:4\\.0(/[A-Z]+:[A-Z0-9.]+)+$" },
+        { "const": "" }
+      ]
+    },
+    "cvss_score": {
+      "description": "CVSS v4.0 base score (0.0-10.0) corresponding to cvss_vector, or null when the finding has not been scored.",
+      "type": ["number", "null"],
+      "minimum": 0,
+      "maximum": 10
+    },
+    "verdict": {
+      "description": "The finding's verdict. 'confirmed' requires the deterministic reproduction rule (the PoC reproduced N-of-N re-runs in the recorded runtime, recorded in the reproduction field); 'lead' means the PoC reproduced but below the required count. The revalidation values 'still reproducible', 'fixed', and 'cannot confirm' are recorded when a previously reported finding is re-checked (for example after a receipt diff flags it). Empty string when no verdict has been recorded.",
+      "type": "string",
+      "enum": ["confirmed", "lead", "still reproducible", "fixed", "cannot confirm", ""]
+    },
+    "reproduction": {
+      "description": "Deterministic reproduction record: how many times the PoC was re-run in the recorded runtime, how many of those runs reproduced the impact, and how many successes the confirmation rule required.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["attempts", "successes", "required"],
+      "properties": {
+        "attempts": { "type": "integer", "minimum": 0 },
+        "successes": { "type": "integer", "minimum": 0 },
+        "required": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "receipt_file": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "sha256"],
+      "properties": {
+        "path": {
+          "description": "Source file path relative to the target repository root.",
+          "type": "string"
+        },
+        "sha256": {
+          "description": "SHA-256 of the file's bytes at scan time, or null when the file was absent at scan time.",
+          "anyOf": [
+            { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+            { "type": "null" }
+          ]
+        }
+      }
+    },
+    "receipt": {
+      "description": "Reproducibility receipt binding this finding to the exact code it was found in: the target repository's commit at scan time, the VulnHunter version that produced the scan, and the SHA-256 of every source file the finding references. Diffing a receipt against the current target names the findings whose bound code changed and which therefore need revalidation.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["target_commit", "harness_version", "files"],
+      "properties": {
+        "target_commit": {
+          "description": "Git commit SHA of the target repository at scan time; empty string when the target is not a git checkout.",
+          "type": "string"
+        },
+        "harness_version": {
+          "description": "VulnHunter source commit the scan ran from; 'unknown' when it cannot be determined.",
+          "type": "string"
+        },
+        "files": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/receipt_file" }
         }
       }
     },

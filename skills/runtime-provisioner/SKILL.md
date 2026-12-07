@@ -131,6 +131,9 @@ Before handing the finding to `poc-impact`, verify:
 - the claim type is recorded and its evidence is permitted (behavioural may not
   rest on `static-trace`);
 - the recorded runtime actually executed the boundary (not a proxy for it);
+- for an executed confirmation, the reproduction record shows N-of-N
+  successes (N = `VULNHUNT_REPRO_REQUIRED_RUNS`, default 3); below the
+  count, the finding is a lead, not a confirmation;
 - for Medium+: rung 1/2 against the real dependency, a container, or
   `EXECUTED-MOCK` with the ceiling noted — and a mock-only behavioural claim also
   carries its HOLD on the same line;

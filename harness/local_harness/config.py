@@ -34,6 +34,20 @@ JUDGE_TIMEOUT = 600  # 10 minutes (batched judging can be larger)
 CLONE_TIMEOUT = 300  # 5 minutes
 MODEL = os.environ.get("VULNHUNT_MODEL", "")
 
+
+def _role_model(role: str) -> str:
+    """Per-role model seat: VULNHUNT_MODEL_<ROLE>, falling back to VULNHUNT_MODEL.
+
+    Mirrors vulnhunter_common.env.role_model; kept local so this module
+    has no import-order dependency on the contract package.
+    """
+    return os.environ.get(f"VULNHUNT_MODEL_{role}", "") or MODEL
+
+
+# The scan run is the hunt seat; benchmark judging is a verify seat.
+MODEL_HUNT = _role_model("HUNT")
+MODEL_VERIFY = _role_model("VERIFY")
+
 # --- Retry configuration for 429 rate limiting ---
 SCAN_MAX_RETRIES = 3
 SCAN_RETRY_INITIAL_BACKOFF = 60

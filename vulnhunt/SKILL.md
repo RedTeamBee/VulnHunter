@@ -229,6 +229,15 @@ variant. See "Build-Time Code Swapping" in Phase 1 for how to detect this.
 2. **Hunt→Report**: This is the core of the audit. Execute steps A-E once.
    **After each phase completes, check token usage and report the result to the user.**
 
+   **Model seats.** Each phase runs on its role seat: hunt (Phases 1–2) reads
+   `VULNHUNT_MODEL_HUNT`, verify (Phase 2b) reads `VULNHUNT_MODEL_VERIFY`,
+   PoC/impact (Phases 3a/3b) reads `VULNHUNT_MODEL_POC`, fix (Phase 3c) reads
+   `VULNHUNT_MODEL_FIX`, and sweep (Phase 3d) reads `VULNHUNT_MODEL_SWEEP`.
+   Every seat falls back to `VULNHUNT_MODEL` when its own variable is unset.
+   When dispatching a phase subagent, pin the seat's model wherever the
+   harness supports per-subagent model selection; where it does not, the
+   seat is the model the operator configured for that phase's session.
+
    **A. Phase 1 - Recon (subagent)**: Before launching recon, run
    `vh scaffold-inputs "<target>" --out "${VULNHUNT_DIR}/inputs_scaffold.md"`.
    If that exits non-zero, or `vh` is not on PATH, the breadth gate is NOT RUN:
@@ -270,7 +279,12 @@ variant. See "Build-Time Code Swapping" in Phase 1 for how to detect this.
    Then run `vh check-phase 2 "${VULNHUNT_DIR}" > "${VULNHUNT_DIR}/phase2_gate.txt" 2>&1`
    and apply the gate outcome rule from step 2.A.
 
-   **C. Phase 2b - Verify (subagent)**: Launch a subagent:
+   **C. Phase 2b - Verify (subagent)**: Verification runs in the mode set by
+   `VULNHUNT_VERIFY_MODE`. In **blind mode** (the default), dispatch one
+   verifier subagent per candidate, each given only that candidate's
+   evidence packet (code excerpt, claim, current round statement) per
+   `${PHASES_DIR}/phase2b_verify.md` — never the Phase 2 result files.
+   In **full mode**, launch a subagent:
    > Your scan directory is `${VULNHUNT_DIR}`. Follow the prompt in
    > `${PHASES_DIR}/phase2b_verify.md`. Read all result files from
    > `${VULNHUNT_DIR}/results/`. Write output to
@@ -367,8 +381,15 @@ sanitizer, encoder, or backend *does* with a value — only executing it settles
 
 - **CONFIRMED** — the vulnerability is proven. A behavioural confirmation needs a
   PoC executed at the real boundary; a structural one may rest on `static-trace`
-  (its Phase 3a artifact is the data-flow trace). Proceeds to Phase 3 with a
-  severity.
+  (its Phase 3a artifact is the data-flow trace). An executed confirmation must
+  also satisfy the **deterministic reproduction rule**: the PoC reproduces on
+  every one of N re-runs in the recorded runtime, where N is
+  `VULNHUNT_REPRO_REQUIRED_RUNS` (default 3), recorded as `Reproduction: N/N`.
+  Proceeds to Phase 3 with a severity.
+- **LEAD** — the PoC reproduced, but not N-of-N: a real signal below the
+  deterministic bar. Recorded with its count (`Reproduction: k/N`), reported
+  with the Unverified section, never counted as confirmed. A lead is promoted
+  only by a later run that meets the bar.
 - **FALSE POSITIVE** — eliminated by a structural claim on `static-trace`, or by
   a behavioural claim closed with `executed-probe` / `runtime-test`. Never by a
   behavioural claim that was only read.
@@ -381,6 +402,16 @@ sanitizer, encoder, or backend *does* with a value — only executing it settles
   Not a synonym for `vulnhunter-fix-verify`'s `INCONCLUSIVE` (the cited location
   no longer exists), and not a **Code Smell** (a pattern that is not a security
   claim and needs no probe).
+
+- **Revalidation verdicts** — recorded when a previously reported finding is
+  re-checked against changed code (a receipt diff from `vh re-review` names
+  the findings whose bound code changed): **still reproducible** (the PoC
+  reproduces N-of-N against the current code), **fixed** (the PoC no longer
+  reproduces and the fix's closing claim holds), **cannot confirm** (the
+  re-check could not settle it — the runtime is unavailable, or the code
+  moved so the PoC no longer applies; always carries its reason). These are
+  the values the scan manifest's `verdict` field records for a re-checked
+  finding.
 
 ### Stopping Rules
 

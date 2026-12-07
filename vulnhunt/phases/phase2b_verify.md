@@ -19,6 +19,84 @@ Historically, ~50% of candidate findings are false positives. If you skip this
 step, you will embarrass yourself with bad findings. Take each candidate and
 argue the opposing case — that it is NOT a real vulnerability.
 
+## Verification mode
+
+`VULNHUNT_VERIFY_MODE` selects the pass shape:
+
+- **`blind` (default)** — the standard pass. Each candidate is verified by a
+  fresh verifier subagent that receives ONLY an evidence packet for that
+  candidate. The verifier never sees the finder's reasoning, the assigned
+  tier, other candidates, or any consensus signal — its independence is
+  what makes a different (or cheaper, or locally served) model a credible
+  verifier.
+- **`full`** — the original procedure: one verification pass with all of
+  Phase 2's output in context, including the Consensus-Skip below.
+
+### Blind mode: evidence packets
+
+For each candidate in the manifest, the orchestrator builds one packet:
+
+1. **Code excerpt** — the code on the candidate's source→sink path (the
+   implicated functions, plus the entry point), copied verbatim with
+   file:line references.
+2. **The claim** — one sentence: what the candidate asserts an attacker
+   can do.
+3. **The current round's statement** — the claim as it stands this round,
+   restated neutrally (in a re-verification round, the statement under
+   dispute, without the prior round's outcome).
+
+Nothing else goes in the packet: no finder narrative, no gate answers, no
+severity tier, no peer findings, no consensus information, no Phase 2
+prose. **Packet audit (MANDATORY):** before dispatch, re-read each packet
+and strip anything that leaks finder context. A packet that cannot be
+cleaned is rebuilt from the code, not edited down from the finder's text.
+
+### Blind mode: the verifier's job
+
+Dispatch one verifier subagent per candidate (waves follow the configured
+wave size — `VULNHUNT_TRACE_WAVE_SIZE`, falling back to
+`VULNHUNT_MAX_SUBAGENTS`). The verifier's prompt is the packet plus this
+mandate: **kill the claim.** Attack it on three axes, searching the FULL
+codebase itself (the cross-subgraph visibility rule below applies to the
+verifier's own search — what blindness removes is the finder's reasoning,
+not the code):
+
+- **Reachability** — the path is not reachable by an attacker in
+  production (Gate 1 discipline; all call sites per the downgrade
+  discipline).
+- **Mitigation** — a defense on the path actually blocks this attack
+  (read the defense's code; a sanitizer scope mismatch is not a
+  mitigation).
+- **Bounded impact** — even if reachable and unmitigated, the impact is
+  bounded below a reportable tier.
+
+The verifier performs the per-candidate checks in steps 1–8 below: gates
+completed, reachability re-verified, defenses examined, severity
+calibrated (its own calibration, assigned independently — the finder's
+tier is never shown), the runtime decided, the downgrade discipline, the
+CVB table, comment skepticism, and the authorization delegation rule. It
+returns one verdict for its candidate, with claim typing, in the verdict
+format below.
+
+**BLIND_VIOLATION.** If the packet a verifier received contains forbidden
+context — finder reasoning, a tier, peer findings, consensus language —
+the verifier returns `BLIND_VIOLATION` as its only output for that
+candidate and stops. The orchestrator discards that run, rebuilds the
+packet clean, and respawns a fresh verifier. A second violation on the
+same candidate is recorded in the verification table, and the orchestrator
+verifies that candidate itself, noting the leak.
+
+### Blind mode: assembly
+
+The orchestrator assembles the verification table from the returned
+verdicts. The Severity column carries the **verifier's** independent
+calibration; where it differs from the finder's tier, the row is flagged
+`tier-divergence` and the verifier's tier governs. The §9 Universal Auth
+Gap rollup runs at the orchestrator, after all verdicts return — it is
+the one step that legitimately needs the whole candidate set. The
+Consensus-Skip does NOT apply in blind mode: consensus is a peer signal,
+and peer signals are exactly what blindness excludes.
+
 ### Candidate Manifest (MANDATORY — before any verification)
 
 Before verifying anything, read every result file and build a flat list of all
@@ -32,10 +110,11 @@ verification failure, not an implicit rejection.
 manifest and give it a verdict-table row; verification confirms the claim type
 and records the probe.
 
-### Consensus-Skip (before full verification)
+### Consensus-Skip (full mode only — before full verification)
 
-Before performing full source-level verification on each candidate, check trace
-agent consensus:
+In blind mode this section does not apply (see Verification mode above).
+In full mode, before performing full source-level verification on each
+candidate, check trace agent consensus:
 - **Consensus Gate 1 fail** (all agents for that partition cite the same gating
   evidence at the same file:line): Record `"ELIMINATED — Gate 1 consensus
   [file:line]"` without re-reading source. No further verification needed.
@@ -50,6 +129,9 @@ elimination and still records the claim fields (`structural`, `static-trace`,
 the path, `Runtime: static — <file:line>`).
 
 ### For EACH remaining candidate finding, verify:
+
+(In blind mode, the verifier performs these checks on its packet
+candidate; in full mode, the verification pass performs them.)
 
 **Cross-subgraph visibility rule** (applies to all steps below): Trace agents
 operated within their partition's file scope. Always search the FULL codebase

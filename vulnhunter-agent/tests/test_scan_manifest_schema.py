@@ -38,7 +38,7 @@ def validator(schema: dict[str, Any]) -> Draft202012Validator:
 def manifest() -> dict[str, Any]:
     """A populated, schema-conformant manifest (every field non-empty)."""
     return {
-        "schema_version": "1",
+        "schema_version": "2",
         "scan_id": "example_VULNHUNT_RESULTS_opus47_2026-06-26-153000",
         "agent_exit_code": 0,
         "cost_usd": 38.71,
@@ -102,7 +102,7 @@ def test_empty_findings_manifest_validates(
     """Exit-code-1 (scan ran, no findings) shape per SCAN-AGENT-005."""
     validator.validate(
         {
-            "schema_version": "1",
+            "schema_version": "2",
             "scan_id": "x_VULNHUNT_RESULTS_opus47_2026-06-26-153000",
             "agent_exit_code": 1,
             "cost_usd": 0.0,
@@ -171,8 +171,8 @@ def test_missing_required_top_level_field_rejected(
 def test_wrong_schema_version_rejected(
     validator: Draft202012Validator, manifest: dict[str, Any]
 ) -> None:
-    """SCAN-MANIFEST-002: schema_version != '1' fails fast."""
-    manifest["schema_version"] = "2"
+    """SCAN-MANIFEST-002: schema_version != '2' fails fast."""
+    manifest["schema_version"] = "3"
     with pytest.raises(ValidationError):
         validator.validate(manifest)
 
