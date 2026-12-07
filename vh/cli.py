@@ -35,6 +35,7 @@ from vulnhunter_common import (
     topology,
     triage,
     validators,
+    variants,
 )
 
 from . import check_phase, sarif, scaffold, skill_check
@@ -487,6 +488,49 @@ def cmd_triage(args: argparse.Namespace) -> int:
     return 1 if report.errors else 0
 
 
+def cmd_variants(args: argparse.Namespace) -> int:
+    target = Path(args.target)
+    if not target.is_dir():
+        print(f"target dir not found: {args.target}", file=sys.stderr)
+        return 2
+    try:
+        report = variants.mine_history(target, scan_limit=args.scan_limit)
+    except gitops.GitError as exc:
+        print(str(exc), file=sys.stderr)
+        return 2
+    if args.out:
+        lines = report.candidate_lines()
+        Path(args.out).write_text(
+            "".join(f"{line}\n" for line in lines), encoding="utf-8"
+        )
+    if args.json:
+        print(json.dumps(report.as_dict(), indent=2))
+    else:
+        for fix in report.fix_commits:
+            ids = f" [{', '.join(fix.identifiers)}]" if fix.identifiers else ""
+            print(
+                f"fix {fix.commit[:12]}{ids} — {fix.subject} "
+                f"({len(fix.patterns)} pattern(s) from {len(fix.files)} file(s))"
+            )
+        for cand in report.candidates:
+            print(
+                f"#{cand.number} {cand.path}:{cand.line} — variant of pattern "
+                f"removed by {cand.source_commit[:12]} ({cand.source_subject})"
+            )
+        for unmatched in report.unmatched_patterns:
+            print(
+                f"unmatched pattern from {unmatched['source_commit'][:12]}: "
+                f"{unmatched['pattern']}"
+            )
+        print(
+            f"{report.scanned_commits} commit(s) scanned, "
+            f"{len(report.fix_commits)} security fix(es), "
+            f"{len(report.candidates)} variant candidate(s), "
+            f"{len(report.unmatched_patterns)} unmatched pattern(s)"
+        )
+    return 0
+
+
 def cmd_fix_ladder(args: argparse.Namespace) -> int:
     target = Path(args.target)
     if not target.is_dir():
@@ -830,6 +874,25 @@ def build_parser() -> argparse.ArgumentParser:
     validate_cmd.add_argument("--findings", required=True, help="findings file (JSON list of path/line/class objects)")
     validate_cmd.add_argument("--json", action="store_true", help="machine-readable report")
     validate_cmd.set_defaults(func=cmd_validate)
+
+    variants_cmd = sub.add_parser(
+        "variants",
+        help="mine a checkout's history for security-fix patterns and list current-tree lines that still match them",
+    )
+    variants_cmd.add_argument("target", help="target checkout (a git working tree) to mine")
+    variants_cmd.add_argument(
+        "--scan-limit",
+        type=int,
+        default=variants.DEFAULT_SCAN_LIMIT,
+        help="how many commits of history to scan (default: %(default)s)",
+    )
+    variants_cmd.add_argument(
+        "--out",
+        default=None,
+        help="write the variant candidates as Phase 2 candidate lines to this file",
+    )
+    variants_cmd.add_argument("--json", action="store_true", help="machine-readable report")
+    variants_cmd.set_defaults(func=cmd_variants)
 
     scaffold_inputs = sub.add_parser(
         "scaffold-inputs",
