@@ -22,7 +22,16 @@ import subprocess
 import sys
 from pathlib import Path
 
-from vulnhunter_common import coordinates, gitops, hostcmd, incremental, manifest, receipts, seeders
+from vulnhunter_common import (
+    coordinates,
+    gitops,
+    hostcmd,
+    incremental,
+    manifest,
+    receipts,
+    seeders,
+    threat_model,
+)
 
 from . import check_phase, sarif, scaffold, skill_check
 
@@ -314,6 +323,65 @@ def cmd_incremental(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_threat_model(args: argparse.Namespace) -> int:
+    target = Path(args.target)
+    if not target.is_dir():
+        print(f"target dir not found: {target}", file=sys.stderr)
+        return 2
+    body = threat_model.skeleton(target)
+    if args.out:
+        try:
+            threat_model.write_threat_model(Path(args.out), body)
+        except ValueError as exc:
+            print(str(exc), file=sys.stderr)
+            return 2
+        print(args.out)
+    else:
+        print(json.dumps(body, indent=2))
+    return 0
+
+
+def cmd_threat_diff(args: argparse.Namespace) -> int:
+    target = Path(args.target)
+    if not target.is_dir():
+        print(f"target dir not found: {target}", file=sys.stderr)
+        return 2
+    try:
+        body = threat_model.load_threat_model(Path(args.model))
+    except ValueError as exc:
+        print(str(exc), file=sys.stderr)
+        return 2
+    try:
+        report = incremental.changed_files(target, args.base, args.head)
+    except gitops.GitError as exc:
+        print(str(exc), file=sys.stderr)
+        return 2
+    diff = threat_model.diff_against_scope(body, report)
+    if args.json:
+        print(json.dumps(diff.as_dict(), indent=2))
+    else:
+        if not diff.commit_matches_base:
+            print(
+                f"warning: model commit {diff.model_commit[:12]} is not the "
+                f"scope base {diff.scope_base[:12]}"
+            )
+        for touched in diff.touched_surfaces:
+            print(
+                f"touched: {touched['path']} "
+                f"({', '.join(touched['changed_files'])})"
+            )
+        for deleted in diff.deleted_surfaces:
+            print(f"deleted surface: {deleted}")
+        for uncovered in diff.uncovered_scannable:
+            print(f"uncovered: {uncovered}")
+        print(
+            f"{len(diff.touched_surfaces)} touched surface(s), "
+            f"{len(diff.deleted_surfaces)} deleted, "
+            f"{len(diff.uncovered_scannable)} uncovered file(s)"
+        )
+    return 0
+
+
 def cmd_check_skills(args: argparse.Namespace) -> int:
     """Verify installed skills against the source checkout they claim.
 
@@ -509,6 +577,31 @@ def build_parser() -> argparse.ArgumentParser:
     )
     incremental_cmd.add_argument("--json", action="store_true", help="machine-readable report")
     incremental_cmd.set_defaults(func=cmd_incremental)
+
+    threat_cmd = sub.add_parser(
+        "threat-model",
+        help="write a persistent threat-model skeleton bound to a target checkout's current commit",
+    )
+    threat_cmd.add_argument("target", help="target checkout (a git working tree)")
+    threat_cmd.add_argument(
+        "--out",
+        default=None,
+        help="write the artifact to this file instead of stdout",
+    )
+    threat_cmd.set_defaults(func=cmd_threat_model)
+
+    threat_diff_cmd = sub.add_parser(
+        "threat-diff",
+        help="diff a persistent threat model against the files changed between two revisions",
+    )
+    threat_diff_cmd.add_argument("model", help="threat-model artifact (JSON)")
+    threat_diff_cmd.add_argument("target", help="target checkout (a git working tree)")
+    threat_diff_cmd.add_argument("--base", required=True, help="base revision to diff from")
+    threat_diff_cmd.add_argument(
+        "--head", default="HEAD", help="head revision to diff to (default: HEAD)"
+    )
+    threat_diff_cmd.add_argument("--json", action="store_true", help="machine-readable report")
+    threat_diff_cmd.set_defaults(func=cmd_threat_diff)
 
     scaffold_inputs = sub.add_parser(
         "scaffold-inputs",
