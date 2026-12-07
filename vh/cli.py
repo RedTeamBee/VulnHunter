@@ -17,6 +17,7 @@ import argparse
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -31,6 +32,7 @@ from vulnhunter_common import (
     incremental,
     manifest,
     receipts,
+    sandbox,
     seeders,
     threat_model,
     topology,
@@ -635,6 +637,28 @@ def cmd_chains(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_sandbox(args: argparse.Namespace) -> int:
+    try:
+        profile = sandbox.load_profile(Path(args.profile)) if args.profile else sandbox.default_profile()
+        command = shlex.split(args.command) if args.command else []
+        plan = sandbox.execution_plan(profile, command)
+    except ValueError as exc:
+        print(str(exc), file=sys.stderr)
+        return 2
+    if args.json:
+        print(json.dumps(plan.as_dict(), indent=2))
+    else:
+        print(
+            f"profile {profile.name}: image {profile.image}, egress {profile.egress}, "
+            f"interception {profile.interception}"
+        )
+        if profile.allowlist:
+            print(f"allowlist: {', '.join(profile.allowlist)}")
+        print(f"network: {plan.network_mode} (enforced by {plan.egress_enforcement})")
+        print(f"invocation: {' '.join(plan.argv)}")
+    return 0
+
+
 def cmd_check_skills(args: argparse.Namespace) -> int:
     """Verify installed skills against the source checkout they claim.
 
@@ -962,6 +986,15 @@ def build_parser() -> argparse.ArgumentParser:
     chains_cmd.add_argument("--max-hops", type=int, default=chains.DEFAULT_MAX_HOPS, help="maximum findings per path (default: 4)")
     chains_cmd.add_argument("--json", action="store_true", help="machine-readable report")
     chains_cmd.set_defaults(func=cmd_chains)
+
+    sandbox_cmd = sub.add_parser(
+        "sandbox",
+        help="validate a PoC sandbox profile (egress deny-by-default) and render its container invocation",
+    )
+    sandbox_cmd.add_argument("--profile", default=None, help="sandbox profile (JSON); omitted means the standing default profile")
+    sandbox_cmd.add_argument("--command", default=None, help="PoC command to render into the invocation, quoted as one string")
+    sandbox_cmd.add_argument("--json", action="store_true", help="machine-readable report")
+    sandbox_cmd.set_defaults(func=cmd_sandbox)
 
     scaffold_inputs = sub.add_parser(
         "scaffold-inputs",
