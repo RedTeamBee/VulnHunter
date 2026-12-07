@@ -139,6 +139,46 @@ uncovered scannable file MUST be reviewed for a new surface, and the
 model MUST be updated when one is found. A deleted surface MUST be
 removed from the model, or the next diff will report it again.
 
+## Triage ingest: external finding lists
+
+A scan does not always start from a hunt. Findings also arrive as
+exports from other tools and reviewers, and those backlogs enter the
+same debate, verification, and reporting stages as findings the hunt
+produced itself. The deterministic front door for that mode is
+`vh triage`; it does not talk to a model.
+
+**Ingest.** Run `vh triage <finding-list>...` with every list the user
+supplied. SARIF, JSON, CSV, and Markdown lists are supported, and
+several files of mixed formats MAY be ingested in one run. The
+command numbers the kept candidates in first-seen order, and later
+stages MUST cite a candidate as `input #N` when they refer to it,
+because that number is the one stable handle the ingest assigned.
+
+**Duplicates and errors.** Exact duplicates merge into the first-seen
+candidate, which keeps every source that carried it. You MUST report
+the merges, the rejected items, and the recorded parse errors to the
+user, and you MUST NOT silently discard any of them, because a dropped
+duplicate or an unreadable entry is part of what the backlog actually
+contained.
+
+**Gate before spend.** When the target checkout is available, you
+SHOULD run the ingest with `--gate --target <checkout>` before any
+verification budget is spent, so candidates whose file is missing,
+whose line is out of range, or whose path is a test, mock, or example
+path are rejected with their reasons recorded. A secret-class
+candidate on such a path is exempt from that exclusion and MUST be
+kept. A candidate without a line cannot be coordinate-checked; it
+MUST be kept as a record for the debate stage rather than rejected
+for lacking coordinates.
+
+**Hand-off to the hunt.** Write the kept candidates to a file with
+`--out <candidate-file>`; the file carries one Phase 2 candidate line
+per checkable candidate, in the form the Phase 2 gate parses back.
+You MUST feed that file to the hunt as its candidate manifest instead
+of re-typing the findings, because re-typing loses the ingest
+numbering and provenance. Candidates without coordinates enter the
+debate as records from the ingest report, not as candidate lines.
+
 ## Headless lab use
 
 A batch runner sets `VULNHUNT_HOST_CMD` to this harness's headless one-shot.
