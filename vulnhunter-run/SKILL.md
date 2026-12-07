@@ -263,6 +263,41 @@ while the ladder's verdict is fail. Iterate the fix and re-run the
 whole ladder until the verdict is pass, with every non-skipped
 level passing.
 
+## Per-class validators: cheap refutation before confirmation
+
+Before confirmation budget is spent on a model-stage finding, a
+deterministic validator for its class gets the first chance to
+disprove it. The runner is `vh validate`; it does not talk to a
+model. Each validator reads the flagged line and a small window
+around it and returns one verdict per finding: supported (the window
+shows the class's sink pattern with no refuting control), refuted
+(the window shows a control that defeats the claim as stated), or
+inconclusive (neither pattern is present).
+
+**Run before Phase 3a.** Collect the findings a hunt or an ingest
+produced into a JSON list of path, line, and class entries, and run
+`vh validate <checkout> --findings <findings-file>` before any
+finding enters the Phase 3a confirmation workflow. The command
+exits non-zero when any finding is refuted, and its report names
+the reason behind every verdict, so each verdict can be audited
+without re-running the check.
+
+**Refuted means stop.** A finding whose verdict is refuted MUST NOT
+be sent to Phase 3a confirmation as stated, because a control
+visible at its own coordinate already defeats the claim. You SHOULD
+report the refuted findings and their reasons to the user, because
+a refutation the user never sees looks identical to a finding that
+was never checked.
+
+**The other verdicts change nothing.** A supported verdict is a
+triage signal, not a confirmation, and a supported finding MUST
+still pass the ordinary execution-backed confirmation before it is
+reported as confirmed. An inconclusive verdict means the window
+showed neither pattern, and the finding MUST proceed exactly as it
+would have without the validators. A class with no validator is
+reported inconclusive with that reason named; you MUST NOT treat
+the absence of a validator as evidence for or against the finding.
+
 ## Headless lab use
 
 A batch runner sets `VULNHUNT_HOST_CMD` to this harness's headless one-shot.

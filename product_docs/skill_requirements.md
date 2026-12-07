@@ -288,14 +288,19 @@ the register in the same commit (enforced by test_skill_contracts.py).
 | VH-RUN-028 | `vulnhunter-run/SKILL.md:252` | MUST | When no votes file is supplied, the panel level is skipped and MUST be reported as skipped, under the same rule as the command levels above. |
 | VH-RUN-029 | `vulnhunter-run/SKILL.md:258` | MUST | For every failed level, you MUST report its reasons to the user and feed them back to the fixer as the next iteration's work list, because the report's structured feedback is the loop's input, not a final answer. |
 | VH-RUN-030 | `vulnhunter-run/SKILL.md:261` | MUST NOT | A fix MUST NOT be delivered while the ladder's verdict is fail. |
-| VH-RUN-031 | `skills/runtime-provisioner/SKILL.md:32` | must | - **Boundary type** — what does the sink live behind? (query grammar, HTTP client, queue, filesystem, crypto primitive, auth service, parser, ORM…) - **Attacker-reachable surface** — which attacker-controlled inputs must flow to the sink for the impact to materialize? - **Observable outcome** — what does "the attacker wins" look like? (a row returned, a file read, a request issued, a state change, a payload executed). |
-| VH-RUN-032 | `skills/runtime-provisioner/SKILL.md:74` | should | Container runtimes should use a **toolbox layer**: a curated, pinned image defined in `toolbox/toolbox.yaml` (`vh-base` is the reference layer; |
-| VH-RUN-033 | `skills/runtime-provisioner/SKILL.md:94` | must not | - `needs-credentials: <what>`: needs real secrets or accounts you must not mint. |
-| VH-RUN-034 | `skills/runtime-provisioner/SKILL.md:106` | must | - **An elimination is only as strong as its payloads.** Before recording FALSE POSITIVE or SAFE against an escaping, encoding or validation function, the probe must include at least one payload per class that function does not handle in the target grammar: escape characters (e.g. |
-| VH-RUN-035 | `skills/runtime-provisioner/SKILL.md:115` | must | Medium and above must execute in a container **unless a rung-1/2 probe already settled the behavioural claim in-process**; |
-| VH-RUN-036 | `skills/runtime-provisioner/SKILL.md:126` | MUST | Every finding MUST carry **one** Runtime line in one of these forms. |
-| VH-RUN-037 | `skills/runtime-provisioner/SKILL.md:139` | MUST NOT | A finding without a Runtime line is incomplete and MUST NOT be reported. |
-| VH-RUN-038 | `skills/runtime-provisioner/SKILL.md:170` | must | \| \| `VULNHUNT_HOST_CMD` \| no \| Command prefix for harness session invocation, when the host harness must be driven explicitly. |
+| VH-RUN-031 | `vulnhunter-run/SKILL.md:285` | MUST NOT | **Refuted means stop.** A finding whose verdict is refuted MUST NOT be sent to Phase 3a confirmation as stated, because a control visible at its own coordinate already defeats the claim. |
+| VH-RUN-032 | `vulnhunter-run/SKILL.md:287` | SHOULD | You SHOULD report the refuted findings and their reasons to the user, because a refutation the user never sees looks identical to a finding that was never checked. |
+| VH-RUN-033 | `vulnhunter-run/SKILL.md:292` | MUST | **The other verdicts change nothing.** A supported verdict is a triage signal, not a confirmation, and a supported finding MUST still pass the ordinary execution-backed confirmation before it is reported as confirmed. |
+| VH-RUN-034 | `vulnhunter-run/SKILL.md:295` | MUST | An inconclusive verdict means the window showed neither pattern, and the finding MUST proceed exactly as it would have without the validators. |
+| VH-RUN-035 | `vulnhunter-run/SKILL.md:298` | MUST NOT | you MUST NOT treat the absence of a validator as evidence for or against the finding. |
+| VH-RUN-036 | `skills/runtime-provisioner/SKILL.md:32` | must | - **Boundary type** — what does the sink live behind? (query grammar, HTTP client, queue, filesystem, crypto primitive, auth service, parser, ORM…) - **Attacker-reachable surface** — which attacker-controlled inputs must flow to the sink for the impact to materialize? - **Observable outcome** — what does "the attacker wins" look like? (a row returned, a file read, a request issued, a state change, a payload executed). |
+| VH-RUN-037 | `skills/runtime-provisioner/SKILL.md:74` | should | Container runtimes should use a **toolbox layer**: a curated, pinned image defined in `toolbox/toolbox.yaml` (`vh-base` is the reference layer; |
+| VH-RUN-038 | `skills/runtime-provisioner/SKILL.md:94` | must not | - `needs-credentials: <what>`: needs real secrets or accounts you must not mint. |
+| VH-RUN-039 | `skills/runtime-provisioner/SKILL.md:106` | must | - **An elimination is only as strong as its payloads.** Before recording FALSE POSITIVE or SAFE against an escaping, encoding or validation function, the probe must include at least one payload per class that function does not handle in the target grammar: escape characters (e.g. |
+| VH-RUN-040 | `skills/runtime-provisioner/SKILL.md:115` | must | Medium and above must execute in a container **unless a rung-1/2 probe already settled the behavioural claim in-process**; |
+| VH-RUN-041 | `skills/runtime-provisioner/SKILL.md:126` | MUST | Every finding MUST carry **one** Runtime line in one of these forms. |
+| VH-RUN-042 | `skills/runtime-provisioner/SKILL.md:139` | MUST NOT | A finding without a Runtime line is incomplete and MUST NOT be reported. |
+| VH-RUN-043 | `skills/runtime-provisioner/SKILL.md:170` | must | \| \| `VULNHUNT_HOST_CMD` \| no \| Command prefix for harness session invocation, when the host harness must be driven explicitly. |
 
-Total requirements: 288
+Total requirements: 293
 
