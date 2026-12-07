@@ -1,0 +1,147 @@
+# vh-re: the reverse-engineering toolbox layer defined in
+# toolbox/toolbox.yaml.
+#
+# Build (after vh-base, from the repository root):
+#   docker build -f toolbox/Dockerfile.vh-base -t vh-base .
+#   docker build -f toolbox/Dockerfile.vh-re -t vh-re .
+#
+# Layers are curated and pinned, never a rolling-release bundle: an
+# image digest must mean the same tools next month, because a finding's
+# receipt (image@digest plus its tool_runs) is replayed against it.
+# Every downloaded tool is verified against the SHA-256 published with
+# its upstream release before it is installed; joern publishes SHA-512
+# files instead, capa publishes no checksum file (its hashes below were
+# recorded from the release assets themselves), and rizin ships no
+# Linux arm64 binary, so it is built from its pinned source release.
+
+# --- Stage 1: render the toolbox manifest as JSON ---------------------
+FROM python:3.12-slim-bookworm AS manifest
+RUN pip install --no-cache-dir "pyyaml==6.0.2"
+COPY toolbox/toolbox.yaml /tmp/toolbox.yaml
+RUN python -c "import json, yaml; \
+    doc = yaml.safe_load(open('/tmp/toolbox.yaml')); \
+    json.dump(doc, open('/vh-tools-manifest.json', 'w'), indent=2)"
+
+# --- Stage 2: build rizin 0.9.1 from its source release ---------------
+FROM debian:bookworm-slim AS rizin
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+        build-essential ca-certificates curl meson ninja-build \
+        pkg-config python3 xz-utils \
+    && rm -rf /var/lib/apt/lists/*
+RUN set -eu; \
+    curl -fsSL -o /tmp/rizin-src.tar.xz \
+        "https://github.com/rizinorg/rizin/releases/download/v0.9.1/rizin-src-v0.9.1.tar.xz"; \
+    echo "7ac1cd7daca7afdda742e15478b1f747fc1f813e496fee71839d1e109e543dca  /tmp/rizin-src.tar.xz" | sha256sum -c -; \
+    mkdir /src && tar -xJf /tmp/rizin-src.tar.xz -C /src --strip-components 1; \
+    meson setup /src/build /src --prefix=/opt/rizin --buildtype=release; \
+    ninja -C /src/build install
+
+# --- Stage 3: the layer ------------------------------------------------
+FROM vh-base
+
+ARG TARGETARCH
+
+# Ghidra 12.x and current jadx/joern run best on a newer JDK than
+# vh-base's 17; install 21 from bookworm-backports alongside it.
+RUN echo "deb http://deb.debian.org/debian bookworm-backports main" \
+        > /etc/apt/sources.list.d/backports.list \
+    && apt-get update \
+    && apt-get install -y --no-install-recommends -t bookworm-backports \
+        openjdk-21-jdk-headless unzip \
+    && rm -rf /var/lib/apt/lists/*
+ENV JAVA_HOME=/usr/lib/jvm/java-21-openjdk-amd64
+
+# ghidra 12.2 (Apache-2.0): one multi-platform zip.
+RUN set -eu; \
+    curl -fsSL -o /tmp/ghidra.zip \
+        "https://github.com/NationalSecurityAgency/ghidra/releases/download/Ghidra_12.2_build/ghidra_12.2_PUBLIC_20261016.zip"; \
+    echo "2c2cd776db3c1f6a097ba418922378ac3649cadd5e844a6f5f088ae628a7be67  /tmp/ghidra.zip" | sha256sum -c -; \
+    python3 -c "import zipfile; zipfile.ZipFile('/tmp/ghidra.zip').extractall('/opt')"; \
+    mv /opt/ghidra_12.2_PUBLIC /opt/ghidra; \
+    ln -s /opt/ghidra/support/analyzeHeadless /usr/local/bin/analyzeHeadless; \
+    rm /tmp/ghidra.zip
+
+# rizin 0.9.1 (LGPL-3.0-only), built from source in stage 2.
+COPY --from=rizin /opt/rizin /opt/rizin
+RUN ln -s /opt/rizin/bin/rizin /usr/local/bin/rizin \
+    && ln -s /opt/rizin/bin/rz-bin /usr/local/bin/rz-bin \
+    && echo "/opt/rizin/lib/x86_64-linux-gnu" > /etc/ld.so.conf.d/rizin.conf \
+    && ldconfig
+
+# capa 10.0.0 (Apache-2.0)
+RUN set -eu; \
+    case "$TARGETARCH" in \
+        amd64) asset="capa-v10.0.0-linux.zip"; \
+               sha="96cb5115f495024a478b0e9f9f77f9027058155589235fbd4c50e7382055fcca" ;; \
+        arm64) asset="capa-v10.0.0-linux-arm64.zip"; \
+               sha="1da5512f75220c79e2f9f59609673af7329828f91b1d020ada60b859221d9793" ;; \
+        *) echo "unsupported arch: $TARGETARCH" >&2; exit 1 ;; \
+    esac; \
+    curl -fsSL -o /tmp/capa.zip \
+        "https://github.com/mandiant/capa/releases/download/v10.0.0/$asset"; \
+    echo "$sha  /tmp/capa.zip" | sha256sum -c -; \
+    python3 -c "import zipfile; zipfile.ZipFile('/tmp/capa.zip').extract('capa', '/usr/local/bin')"; \
+    chmod +x /usr/local/bin/capa; \
+    rm /tmp/capa.zip
+
+# jadx 1.5.7 (Apache-2.0): platform-independent zip.
+RUN set -eu; \
+    curl -fsSL -o /tmp/jadx.zip \
+        "https://github.com/skylot/jadx/releases/download/v1.5.7/jadx-1.5.7.zip"; \
+    echo "1755e4242ade71a077438723689f404079592ec7764a3a0572f98fef94ebcbf3  /tmp/jadx.zip" | sha256sum -c -; \
+    mkdir /opt/jadx && python3 -c "import zipfile; zipfile.ZipFile('/tmp/jadx.zip').extractall('/opt/jadx')"; \
+    ln -s /opt/jadx/bin/jadx /usr/local/bin/jadx; \
+    rm /tmp/jadx.zip
+
+# joern 4.0.703 (Apache-2.0): verified against the publisher's SHA-512.
+RUN set -eu; \
+    case "$TARGETARCH" in \
+        amd64) asset="joern-cli-linux-x86_64.zip"; \
+               sha512="0d550293ff7c95333104f8d7ab418e49870af1fa300be960426b678f268534fc44386b567349db6b0ee267854c24b55d02ff0645114eb06aef50dbccc5fecdab" ;; \
+        arm64) asset="joern-cli-linux-arm64.zip"; \
+               sha512="7eaf92b09787a81aefadc90921ff1364471ba19d957859cfaf7a2348468829356fcf64d08d686e94ad50e03e7e2c5867ed3de7d28cb302dd0b127a0fcb8073a5" ;; \
+        *) echo "unsupported arch: $TARGETARCH" >&2; exit 1 ;; \
+    esac; \
+    curl -fsSL -o /tmp/joern.zip \
+        "https://github.com/joernio/joern/releases/download/v4.0.703/$asset"; \
+    echo "$sha512  /tmp/joern.zip" | sha512sum -c -; \
+    mkdir /opt/joern && python3 -c "import zipfile; zipfile.ZipFile('/tmp/joern.zip').extractall('/opt/joern')"; \
+    ln -s /opt/joern/joern-cli/joern /usr/local/bin/joern; \
+    rm /tmp/joern.zip
+
+# codeql 2.27.6 (LicenseRef-CodeQL-Terms): isolated under /opt so its
+# bundled runtime never shadows the layer's own language tools.
+RUN set -eu; \
+    case "$TARGETARCH" in \
+        amd64) asset="codeql-linux64.zip"; \
+               sha="6c79af6d18c48f23a05fc11810f35061a70134b9e143dd40d8e563703af1525a" ;; \
+        arm64) asset="codeql-linux-arm64.zip"; \
+               sha="43a11308c1821029d748db1289627c789b84c86469e6d38dd4d1643015220c9a" ;; \
+        *) echo "unsupported arch: $TARGETARCH" >&2; exit 1 ;; \
+    esac; \
+    curl -fsSL -o /tmp/codeql.zip \
+        "https://github.com/github/codeql-cli-binaries/releases/download/v2.27.6/$asset"; \
+    echo "$sha  /tmp/codeql.zip" | sha256sum -c -; \
+    mkdir /opt/codeql-home && python3 -c "import zipfile; zipfile.ZipFile('/tmp/codeql.zip').extractall('/opt/codeql-home')"; \
+    ln -s /opt/codeql-home/codeql/codeql /usr/local/bin/codeql; \
+    rm /tmp/codeql.zip
+
+# frida-tools 14.13.2 (wxWindows) and angr 10.0.8 (BSD-2-Clause)
+RUN pip install --no-cache-dir "frida-tools==14.13.2" "angr==10.0.8"
+
+# The toolbox manifest, attested into receipts (refreshed from vh-base
+# so the in-image copy names this layer's tools too).
+COPY --from=manifest /vh-tools-manifest.json /usr/local/share/vh-tools-manifest.json
+
+# Build-time smoke check: every pinned tool must answer for itself.
+RUN test -x /opt/ghidra/support/analyzeHeadless \
+    && rizin -v \
+    && capa --version \
+    && jadx --version \
+    && joern --version \
+    && codeql --version \
+    && frida --version \
+    && python3 -c "import angr; print(angr.__version__)"
+
+WORKDIR /work

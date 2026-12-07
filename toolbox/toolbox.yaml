@@ -144,3 +144,45 @@ layers:
         version: "2.4.0"
         license: AGPL-3.0-only
         layer: vh-web3
+  - name: vh-re
+    base: vh-base
+    description: >-
+      Reverse-engineering layer for binary and bytecode targets:
+      disassembly and decompilation, capability detection, Android
+      bytecode, code-property graphs, and isolated query-based
+      analysis. Builds on vh-base. Heavyweight and x86-oriented:
+      several tools ship no Linux arm64 build, so this layer targets
+      x86 hosts first.
+    tools:
+      - name: ghidra
+        version: "12.2"
+        license: Apache-2.0
+        layer: vh-re
+      - name: rizin
+        version: "0.9.1"
+        license: LGPL-3.0-only
+        layer: vh-re
+      - name: capa
+        version: "10.0.0"
+        license: Apache-2.0
+        layer: vh-re
+      - name: jadx
+        version: "1.5.7"
+        license: Apache-2.0
+        layer: vh-re
+      - name: joern
+        version: "4.0.703"
+        license: Apache-2.0
+        layer: vh-re
+      - name: codeql
+        version: "2.27.6"
+        license: LicenseRef-CodeQL-Terms
+        layer: vh-re
+      - name: frida-tools
+        version: "14.13.2"
+        license: wxWindows
+        layer: vh-re
+      - name: angr
+        version: "10.0.8"
+        license: BSD-2-Clause
+        layer: vh-re

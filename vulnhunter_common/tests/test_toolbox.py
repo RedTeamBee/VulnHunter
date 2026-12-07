@@ -140,3 +140,42 @@ def test_web3_dockerfile_honours_the_manifest_contract() -> None:
     assert "/usr/local/share/vh-tools-manifest.json" in dockerfile
     # Downloads are checksum-verified before installation.
     assert "sha256sum -c" in dockerfile
+
+
+RE_DOCKERFILE_PATH = REPO_ROOT / "toolbox" / "Dockerfile.vh-re"
+RE_PINS = {
+    "ghidra": "12.2",
+    "rizin": "0.9.1",
+    "capa": "10.0.0",
+    "jadx": "1.5.7",
+    "joern": "4.0.703",
+    "codeql": "2.27.6",
+    "frida-tools": "14.13.2",
+    "angr": "10.0.8",
+}
+
+
+def test_re_layer_pins_match_manifest() -> None:
+    pins = _manifest_tool_pins()
+    for tool, pin in RE_PINS.items():
+        assert pins.get(tool) == pin, (
+            f"{tool}: vh-re pin {pin} != toolbox manifest pin {pins.get(tool)}"
+        )
+
+
+def test_re_dockerfile_installs_the_manifest_pins() -> None:
+    dockerfile = RE_DOCKERFILE_PATH.read_text(encoding="utf-8")
+    pins = _manifest_tool_pins()
+    for tool, pin in RE_PINS.items():
+        assert pin in dockerfile, f"{tool} pin {pin} not installed by Dockerfile.vh-re"
+        assert pins[tool] == pin
+
+
+def test_re_dockerfile_honours_the_manifest_contract() -> None:
+    dockerfile = RE_DOCKERFILE_PATH.read_text(encoding="utf-8")
+    # The re layer builds on vh-base, never a rolling-release bundle.
+    assert "FROM vh-base" in dockerfile
+    # The image carries the manifest as JSON at the attested path.
+    assert "/usr/local/share/vh-tools-manifest.json" in dockerfile
+    # Downloads are checksum-verified before installation.
+    assert "sha256sum -c" in dockerfile
