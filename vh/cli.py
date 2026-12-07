@@ -34,6 +34,7 @@ from vulnhunter_common import (
     threat_model,
     topology,
     triage,
+    validators,
 )
 
 from . import check_phase, sarif, scaffold, skill_check
@@ -513,6 +514,33 @@ def cmd_fix_ladder(args: argparse.Namespace) -> int:
     return 0 if report.verdict == "pass" else 1
 
 
+def cmd_validate(args: argparse.Namespace) -> int:
+    target = Path(args.target)
+    if not target.is_dir():
+        print(f"target dir not found: {args.target}", file=sys.stderr)
+        return 2
+    try:
+        findings = validators.load_findings(Path(args.findings))
+    except ValueError as exc:
+        print(str(exc), file=sys.stderr)
+        return 2
+    report = validators.validate_findings(target, findings)
+    if args.json:
+        print(json.dumps(report.as_dict(), indent=2))
+    else:
+        for v in report.validations:
+            f = v.finding
+            print(f"#{f.number} {f.path}:{f.line} [{f.vuln_class}] {v.verdict}")
+            for reason in v.reasons:
+                print(f"  {reason}")
+        counts = report.counts()
+        print(
+            f"{counts['supported']} supported, {counts['refuted']} refuted, "
+            f"{counts['inconclusive']} inconclusive"
+        )
+    return 1 if report.counts()["refuted"] else 0
+
+
 def cmd_check_skills(args: argparse.Namespace) -> int:
     """Verify installed skills against the source checkout they claim.
 
@@ -793,6 +821,15 @@ def build_parser() -> argparse.ArgumentParser:
     )
     fix_ladder_cmd.add_argument("--json", action="store_true", help="machine-readable report")
     fix_ladder_cmd.set_defaults(func=cmd_fix_ladder)
+
+    validate_cmd = sub.add_parser(
+        "validate",
+        help="run per-class deterministic validators over findings (supported / refuted / inconclusive, no model calls)",
+    )
+    validate_cmd.add_argument("target", help="target checkout the findings describe")
+    validate_cmd.add_argument("--findings", required=True, help="findings file (JSON list of path/line/class objects)")
+    validate_cmd.add_argument("--json", action="store_true", help="machine-readable report")
+    validate_cmd.set_defaults(func=cmd_validate)
 
     scaffold_inputs = sub.add_parser(
         "scaffold-inputs",
