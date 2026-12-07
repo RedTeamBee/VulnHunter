@@ -90,3 +90,34 @@ layers:
         version: "0.77.0"
         license: Apache-2.0
         layer: vh-base
+  - name: vh-web
+    base: vh-base
+    description: >-
+      Web layer for live-target stages: HTTP probing, crawling,
+      template scanning, content discovery, browser-driven proof, and
+      SQL injection confirmation. Builds on vh-base.
+    tools:
+      - name: nuclei
+        version: "3.11.1"
+        license: MIT
+        layer: vh-web
+      - name: httpx
+        version: "1.13.1"
+        license: MIT
+        layer: vh-web
+      - name: katana
+        version: "1.9.0"
+        license: MIT
+        layer: vh-web
+      - name: ffuf
+        version: "2.3.0"
+        license: MIT
+        layer: vh-web
+      - name: sqlmap
+        version: "1.10"
+        license: GPL-2.0-only
+        layer: vh-web
+      - name: playwright
+        version: "1.65.3"
+        license: Apache-2.0
+        layer: vh-web

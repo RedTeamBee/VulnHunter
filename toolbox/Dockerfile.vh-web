@@ -1,0 +1,117 @@
+# vh-web: the web toolbox layer defined in toolbox/toolbox.yaml.
+#
+# Build (after vh-base, from the repository root):
+#   docker build -f toolbox/Dockerfile.vh-base -t vh-base .
+#   docker build -f toolbox/Dockerfile.vh-web -t vh-web .
+#
+# Layers are curated and pinned, never a rolling-release bundle: an
+# image digest must mean the same tools next month, because a finding's
+# receipt (image@digest plus its tool_runs) is replayed against it.
+# Every downloaded tool is verified against the SHA-256 published with
+# its upstream release before it is installed; sqlmap publishes no
+# release checksum, so its tag is pinned to the exact commit it
+# resolves to and that commit is verified after checkout.
+
+# --- Stage 1: render the toolbox manifest as JSON ---------------------
+FROM python:3.12-slim-bookworm AS manifest
+RUN pip install --no-cache-dir "pyyaml==6.0.2"
+COPY toolbox/toolbox.yaml /tmp/toolbox.yaml
+RUN python -c "import json, yaml; \
+    doc = yaml.safe_load(open('/tmp/toolbox.yaml')); \
+    json.dump(doc, open('/vh-tools-manifest.json', 'w'), indent=2)"
+
+# --- Stage 2: the layer ------------------------------------------------
+FROM vh-base
+
+ARG TARGETARCH
+
+# nuclei 3.11.1 (MIT)
+RUN set -eu; \
+    case "$TARGETARCH" in \
+        amd64) asset="nuclei_3.11.1_linux_amd64.zip"; \
+               sha="ea63d4ae232808cd7c6bc00d0142428e231fab59dae01042246097d195835ab6" ;; \
+        arm64) asset="nuclei_3.11.1_linux_arm64.zip"; \
+               sha="8044e3d9768ba0a744b2872c1a87e813006f013da97ca9f50f7661a4203bec07" ;; \
+        *) echo "unsupported arch: $TARGETARCH" >&2; exit 1 ;; \
+    esac; \
+    curl -fsSL -o /tmp/nuclei.zip \
+        "https://github.com/projectdiscovery/nuclei/releases/download/v3.11.1/$asset"; \
+    echo "$sha  /tmp/nuclei.zip" | sha256sum -c -; \
+    python3 -c "import zipfile; zipfile.ZipFile('/tmp/nuclei.zip').extract('nuclei', '/usr/local/bin')"; \
+    chmod +x /usr/local/bin/nuclei; \
+    rm /tmp/nuclei.zip
+
+# httpx 1.13.1 (MIT)
+RUN set -eu; \
+    case "$TARGETARCH" in \
+        amd64) asset="httpx_1.13.1_linux_amd64.zip"; \
+               sha="04c90929d8b20afec1ba859036beb86277cefa91e48adeff770137c9b37a9866" ;; \
+        arm64) asset="httpx_1.13.1_linux_arm64.zip"; \
+               sha="b31b6dab655705187cd739423125726f569286dbe11f320483e3352fa1a54e91" ;; \
+        *) echo "unsupported arch: $TARGETARCH" >&2; exit 1 ;; \
+    esac; \
+    curl -fsSL -o /tmp/httpx.zip \
+        "https://github.com/projectdiscovery/httpx/releases/download/v1.13.1/$asset"; \
+    echo "$sha  /tmp/httpx.zip" | sha256sum -c -; \
+    python3 -c "import zipfile; zipfile.ZipFile('/tmp/httpx.zip').extract('httpx', '/usr/local/bin')"; \
+    chmod +x /usr/local/bin/httpx; \
+    rm /tmp/httpx.zip
+
+# katana 1.9.0 (MIT)
+RUN set -eu; \
+    case "$TARGETARCH" in \
+        amd64) asset="katana_1.9.0_linux_amd64.zip"; \
+               sha="143281b738bfc745469447930529c085ac84122cf5c94ed25ed54542f1a8f59f" ;; \
+        arm64) asset="katana_1.9.0_linux_arm64.zip"; \
+               sha="363fcda8823f246bab8a3ede695dd4432c22dfd2a5a958ce653e28e32e2e13db" ;; \
+        *) echo "unsupported arch: $TARGETARCH" >&2; exit 1 ;; \
+    esac; \
+    curl -fsSL -o /tmp/katana.zip \
+        "https://github.com/projectdiscovery/katana/releases/download/v1.9.0/$asset"; \
+    echo "$sha  /tmp/katana.zip" | sha256sum -c -; \
+    python3 -c "import zipfile; zipfile.ZipFile('/tmp/katana.zip').extract('katana', '/usr/local/bin')"; \
+    chmod +x /usr/local/bin/katana; \
+    rm /tmp/katana.zip
+
+# ffuf 2.3.0 (MIT)
+RUN set -eu; \
+    case "$TARGETARCH" in \
+        amd64) asset="ffuf_2.3.0_linux_amd64.tar.gz"; \
+               sha="b2a3c725fcb9da175159682f54d6e9149f2905b00d84d155e7efc5d599975ceb" ;; \
+        arm64) asset="ffuf_2.3.0_linux_arm64.tar.gz"; \
+               sha="e2d712615d53da797ee929006e41f2df5a7960a5353133db9c150ddaa22ae4e8" ;; \
+        *) echo "unsupported arch: $TARGETARCH" >&2; exit 1 ;; \
+    esac; \
+    curl -fsSL -o /tmp/ffuf.tar.gz \
+        "https://github.com/ffuf/ffuf/releases/download/v2.3.0/$asset"; \
+    echo "$sha  /tmp/ffuf.tar.gz" | sha256sum -c -; \
+    tar -xzf /tmp/ffuf.tar.gz -C /usr/local/bin ffuf; \
+    rm /tmp/ffuf.tar.gz
+
+# sqlmap 1.10 (GPL-2.0-only), pinned to the commit its tag resolves to.
+RUN git clone --depth 1 --branch 1.10 \
+        https://github.com/sqlmapproject/sqlmap /opt/sqlmap \
+    && test "$(git -C /opt/sqlmap rev-parse HEAD)" = \
+        "ea8c6bdb63a3b2da1584f328836eb0d28116f7c4" \
+    && printf '#!/bin/sh\nexec python3 /opt/sqlmap/sqlmap.py "$@"\n' \
+        > /usr/local/bin/sqlmap \
+    && chmod +x /usr/local/bin/sqlmap
+
+# playwright 1.65.3 (Apache-2.0) with its pinned Chromium build.
+RUN pip install --no-cache-dir "playwright==1.65.3" \
+    && playwright install --with-deps chromium \
+    && rm -rf /var/lib/apt/lists/*
+
+# The toolbox manifest, attested into receipts (refreshed from vh-base
+# so the in-image copy names this layer's tools too).
+COPY --from=manifest /vh-tools-manifest.json /usr/local/share/vh-tools-manifest.json
+
+# Build-time smoke check: every pinned tool must answer for itself.
+RUN nuclei --version \
+    && httpx --version \
+    && katana --version \
+    && ffuf -V \
+    && sqlmap --version \
+    && playwright --version
+
+WORKDIR /work

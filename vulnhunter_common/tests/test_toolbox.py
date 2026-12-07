@@ -68,3 +68,40 @@ def test_dockerfile_honours_the_manifest_contract() -> None:
     assert "/usr/local/share/vh-tools-manifest.json" in dockerfile
     # Downloads are checksum-verified before installation.
     assert "sha256sum -c" in dockerfile
+
+
+WEB_DOCKERFILE_PATH = REPO_ROOT / "toolbox" / "Dockerfile.vh-web"
+WEB_PINS = {
+    "nuclei": "3.11.1",
+    "httpx": "1.13.1",
+    "katana": "1.9.0",
+    "ffuf": "2.3.0",
+    "sqlmap": "1.10",
+    "playwright": "1.65.3",
+}
+
+
+def test_web_layer_pins_match_manifest() -> None:
+    pins = _manifest_tool_pins()
+    for tool, pin in WEB_PINS.items():
+        assert pins.get(tool) == pin, (
+            f"{tool}: vh-web pin {pin} != toolbox manifest pin {pins.get(tool)}"
+        )
+
+
+def test_web_dockerfile_installs_the_manifest_pins() -> None:
+    dockerfile = WEB_DOCKERFILE_PATH.read_text(encoding="utf-8")
+    pins = _manifest_tool_pins()
+    for tool, pin in WEB_PINS.items():
+        assert pin in dockerfile, f"{tool} pin {pin} not installed by Dockerfile.vh-web"
+        assert pins[tool] == pin
+
+
+def test_web_dockerfile_honours_the_manifest_contract() -> None:
+    dockerfile = WEB_DOCKERFILE_PATH.read_text(encoding="utf-8")
+    # The web layer builds on vh-base, never a rolling-release bundle.
+    assert "FROM vh-base" in dockerfile
+    # The image carries the manifest as JSON at the attested path.
+    assert "/usr/local/share/vh-tools-manifest.json" in dockerfile
+    # Downloads are checksum-verified before installation.
+    assert "sha256sum -c" in dockerfile
