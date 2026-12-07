@@ -31,6 +31,7 @@ from vulnhunter_common import (
     receipts,
     seeders,
     threat_model,
+    topology,
     triage,
 )
 
@@ -383,6 +384,58 @@ def cmd_threat_diff(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_topology(args: argparse.Namespace) -> int:
+    targets: list[Path] = []
+    for raw in args.targets:
+        target = Path(raw)
+        if not target.is_dir():
+            print(f"target dir not found: {raw}", file=sys.stderr)
+            return 2
+        targets.append(target)
+    try:
+        body = topology.skeleton(targets)
+    except ValueError as exc:
+        print(str(exc), file=sys.stderr)
+        return 2
+    if args.out:
+        try:
+            topology.write_topology(Path(args.out), body)
+        except ValueError as exc:
+            print(str(exc), file=sys.stderr)
+            return 2
+        print(args.out)
+    else:
+        print(json.dumps(body, indent=2))
+    return 0
+
+
+def cmd_topology_check(args: argparse.Namespace) -> int:
+    try:
+        body = topology.load_topology(Path(args.artifact))
+    except ValueError as exc:
+        print(str(exc), file=sys.stderr)
+        return 2
+    root = Path(args.root)
+    if not root.is_dir():
+        print(f"root dir not found: {args.root}", file=sys.stderr)
+        return 2
+    check = topology.check_topology(body, root)
+    if args.json:
+        print(json.dumps(check.as_dict(), indent=2))
+    else:
+        for repo in check.repositories:
+            line = f"{repo.name}: {repo.status}"
+            if repo.status == "drifted":
+                line += (
+                    f" (recorded {repo.recorded_commit[:12]}, "
+                    f"current {repo.current_commit[:12]})"
+                )
+            print(line)
+        current = sum(1 for r in check.repositories if r.status == "current")
+        print(f"{current} of {len(check.repositories)} repositories current")
+    return 0 if check.ok else 1
+
+
 def cmd_triage(args: argparse.Namespace) -> int:
     inputs: list[Path] = []
     for raw in args.inputs:
@@ -652,6 +705,29 @@ def build_parser() -> argparse.ArgumentParser:
     )
     threat_diff_cmd.add_argument("--json", action="store_true", help="machine-readable report")
     threat_diff_cmd.set_defaults(func=cmd_threat_diff)
+
+    topology_cmd = sub.add_parser(
+        "topology",
+        help="write a cross-repository topology skeleton naming one repository per checkout, each bound to its current commit",
+    )
+    topology_cmd.add_argument("targets", nargs="+", help="checkouts (git working trees) in the estate")
+    topology_cmd.add_argument(
+        "--out",
+        default=None,
+        help="write the artifact to this file instead of stdout",
+    )
+    topology_cmd.set_defaults(func=cmd_topology)
+
+    topology_check_cmd = sub.add_parser(
+        "topology-check",
+        help="check a topology artifact against the checkouts under a root: missing, drifted, and current repositories",
+    )
+    topology_check_cmd.add_argument("artifact", help="topology artifact (JSON)")
+    topology_check_cmd.add_argument(
+        "root", help="directory holding one checkout per declared repository, named by repository"
+    )
+    topology_check_cmd.add_argument("--json", action="store_true", help="machine-readable report")
+    topology_check_cmd.set_defaults(func=cmd_topology_check)
 
     triage_cmd = sub.add_parser(
         "triage",
