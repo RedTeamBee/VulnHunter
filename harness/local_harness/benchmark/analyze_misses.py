@@ -32,6 +32,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", ".."))
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", ".."))
 
 from local_harness.config import (
+    ANALYZE_MAX_WORKERS,
     BENCHMARK_DIR,
     MODEL,
     PHASES_DIR,
@@ -539,7 +540,7 @@ def main():
             }
 
     analyses = []
-    with ThreadPoolExecutor(max_workers=3) as executor:
+    with ThreadPoolExecutor(max_workers=ANALYZE_MAX_WORKERS) as executor:
         futures = {executor.submit(_analyze_one, miss): miss for miss in misses}
         for future in as_completed(futures):
             analyses.append(future.result())

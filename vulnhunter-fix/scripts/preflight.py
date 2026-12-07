@@ -192,7 +192,13 @@ def check_memory():
     try:
         mem_gb = _total_memory_bytes() / (1024**3)
         cpus = os.cpu_count() or 1
-        slots = max(1, min(cpus, int(mem_gb // 4), 8))
+        try:
+            slots_cap = int(os.environ.get("VULNHUNT_FIX_MAX_PARALLEL_SLOTS", "8"))
+            if slots_cap < 1:
+                slots_cap = 8
+        except ValueError:
+            slots_cap = 8
+        slots = max(1, min(cpus, int(mem_gb // 4), slots_cap))
         check(f"Memory ({mem_gb:.1f} GB, {cpus} CPUs → {slots} parallel slots)", True)
     except (ValueError, OSError, AttributeError):
         check("Memory", True, "cannot determine — will default to conservative settings")

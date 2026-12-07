@@ -80,6 +80,36 @@ REGISTRY: tuple[EnvVar, ...] = (
         "The harness's headless one-shot. argv = shlex.split(value) + [prompt_file]; the program writes its transcript to stdout. Owned by hostcmd (vulnhunter_common) for resolution/spawn/timeout.",
         (OWNER_VH, OWNER_HARNESS, OWNER_AGENT, OWNER_SKILLS),
     ),
+    # --- parallelism (operator-tunable; defaults preserve shipped behavior) ---
+    EnvVar(
+        "VULNHUNT_MAX_SUBAGENTS",
+        "Default ceiling on concurrently running subagents for any skill phase that fans work out to subagents. Phases with their own variable (e.g. VULNHUNT_PHASE2_WAVE_SIZE) fall back to this value. Raise it when the harness's models have the headroom (e.g. locally served models); lower it under tight API rate limits.",
+        (OWNER_SKILLS,),
+        default="6",
+    ),
+    EnvVar(
+        "VULNHUNT_PHASE2_WAVE_SIZE",
+        "Phase 2 trace-agent wave size: how many trace agents the orchestrator dispatches in a single wave before waiting for their results files. Falls back to VULNHUNT_MAX_SUBAGENTS, then to 6.",
+        (OWNER_SKILLS,),
+    ),
+    EnvVar(
+        "VULNHUNT_SCAN_WORKERS",
+        "Parallel repository scans in the local harness batch and benchmark runners. The runners' --max-workers flag overrides it.",
+        (OWNER_HARNESS,),
+        default="5",
+    ),
+    EnvVar(
+        "VULNHUNT_ANALYZE_WORKERS",
+        "Parallel workers for benchmark miss analysis (local_harness.benchmark.analyze_misses).",
+        (OWNER_HARNESS,),
+        default="3",
+    ),
+    EnvVar(
+        "VULNHUNT_FIX_MAX_PARALLEL_SLOTS",
+        "Cap on the fix pipeline preflight's resource-derived parallel-slot estimate (slots are also bounded by CPU count and by one slot per 4 GB of RAM).",
+        (OWNER_FIX,),
+        default="8",
+    ),
     # --- model selection ---
     EnvVar(
         "VULNHUNT_MODEL",
@@ -196,6 +226,8 @@ CORE_DOCUMENTED = frozenset(
         "VULNHUNT_BIN_DIR",
         "VULNHUNT_HOST_CMD",
         "VULNHUNT_MODEL",
+        "VULNHUNT_MAX_SUBAGENTS",
+        "VULNHUNT_PHASE2_WAVE_SIZE",
     }
 )
 

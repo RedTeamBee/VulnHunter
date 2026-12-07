@@ -15,7 +15,20 @@ STATE_FILE = os.path.join(RESULTS_DIR, "state.json")
 TALLY_FILE = os.path.join(RESULTS_DIR, "tally.json")
 TALLY_REPORT = os.path.join(RESULTS_DIR, "BENCHMARK_REPORT.md")
 
-MAX_SCAN_WORKERS = 5
+def _env_int(name: str, default: int) -> int:
+    """Read a positive-int VULNHUNT_* knob; fall back to the default."""
+    raw = os.environ.get(name, "")
+    try:
+        value = int(raw)
+    except ValueError:
+        return default
+    return value if value > 0 else default
+
+
+# Parallelism knobs (registered in vulnhunter_common.env). The runners'
+# --max-workers flag overrides VULNHUNT_SCAN_WORKERS per invocation.
+MAX_SCAN_WORKERS = _env_int("VULNHUNT_SCAN_WORKERS", 5)
+ANALYZE_MAX_WORKERS = _env_int("VULNHUNT_ANALYZE_WORKERS", 3)
 SCAN_TIMEOUT = 21600  # 6 hours
 JUDGE_TIMEOUT = 600  # 10 minutes (batched judging can be larger)
 CLONE_TIMEOUT = 300  # 5 minutes
