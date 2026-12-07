@@ -3,10 +3,9 @@
 from __future__ import annotations
 
 import pytest
-from hypothesis import given, settings, strategies as st
-
 from agent._url import inject_token, redact
-
+from hypothesis import given, settings
+from hypothesis import strategies as st
 
 # ---------------------------------------------------------------------------
 # inject_token
@@ -89,8 +88,7 @@ class TestInjectToken:
 class TestRedact:
     def test_replaces_basic_auth_with_asterisks(self) -> None:
         assert (
-            redact("https://user:pass@github.com/owner/repo")
-            == "https://***@github.com/owner/repo"
+            redact("https://user:pass@github.com/owner/repo") == "https://***@github.com/owner/repo"
         )
 
     def test_credential_free_url_unchanged(self) -> None:
@@ -99,13 +97,36 @@ class TestRedact:
 
     def test_handles_x_access_token_credentials(self) -> None:
         assert (
-            redact("https://x-access-token:ghp_123@github.com/o/r")
-            == "https://***@github.com/o/r"
+            redact("https://x-access-token:ghp_123@github.com/o/r") == "https://***@github.com/o/r"
         )
 
     def test_idempotent(self) -> None:
         url = "https://user:pass@github.com/owner/repo"
         assert redact(redact(url)) == redact(url)
+
+    @pytest.mark.parametrize(
+        "text",
+        [
+            "client_secret=SUPERSECRET&grant_type=x",
+            "client_secret: SUPERSECRET",
+            "CLIENT_SECRET=SUPERSECRET",
+            '{"client_secret": "SUPERSECRET"}',
+            '{"client_secret":"SUPERSECRET"}',
+            'client_secret = "SUPERSECRET"',
+            "client_secret='SUPERSECRET'",
+            "client-secret=SUPERSECRET",
+            "clientSecret=SUPERSECRET",
+            "{'client_secret': 'SUPERSECRET'}",
+            '{"client_secret":["SUPERSECRET"]}',
+            "client_secret[0]=SUPERSECRET",
+            "client_secret=SUPERSECRET;grant_type=x",
+        ],
+    )
+    def test_client_secret_redacted(self, text: str) -> None:
+        out = redact(text)
+        assert "SUPERSECRET" not in out
+        assert "***" in out
+        assert redact(out) == out
 
     def test_handles_username_only(self) -> None:
         # The regex matches ://<no-@-or-/>+@.
@@ -174,9 +195,7 @@ def test_property_redact_is_idempotent(url: str, token: str) -> None:
     token=_ALPHA,
     other_host=_HOST_CHARS,
 )
-def test_property_inject_only_modifies_matching_host(
-    url: str, token: str, other_host: str
-) -> None:
+def test_property_inject_only_modifies_matching_host(url: str, token: str, other_host: str) -> None:
     """inject_token must leave URLs alone when the host doesn't match."""
     from urllib.parse import urlparse
 

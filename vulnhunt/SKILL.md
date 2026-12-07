@@ -1,9 +1,6 @@
 ---
 name: vulnhunt
-description: >
-  Scan a codebase for exploitable security defects. Enumerates every
-  user-controllable input, traces each forward to dangerous sinks,
-  proves exploitability with executable tests, and proposes validated fixes.
+description: Scan a codebase for exploitable security defects. Enumerates every user-controllable input, traces each forward to dangerous sinks, proves exploitability with executable tests, and proposes validated fixes. 
 trigger:
   - /vulnhunt
   - user asks to find security vulnerabilities
@@ -15,17 +12,20 @@ trigger:
 
 ## MANDATORY FIRST ACTIONS
 
-**Step 0: Model check (interactive/direct invocation only).** When invoked
+**Step 0: Capability check (interactive/direct invocation only).** When invoked
 interactively — i.e. path **B** below, with no "Pre-resolved scan metadata"
-block — inspect the model you are running as. If it is NOT Opus 4.7 or higher,
-**STOP immediately** and tell the user (do not run any tools, resolve the target,
-or offer the mode menu yet):
+block — inspect the model you are running as. This audit relies on high-grade
+reasoning; the methodology may be unreliable on weaker models. If you are not
+on the host's most capable reasoning model, advise the user (do not run any
+tools, resolve the target, or offer the mode menu yet):
 
-> ⚠️ VulnHunter is optimized for Claude Opus 4.7/4.8 and may be unreliable on other
-> models. Please switch with the `/model opus` command, then re-run `/vulnhunt`.
+> ⚠️ VulnHunter is optimized for the host's most capable reasoning model and
+> may be unreliable on weaker models. Consider switching to the strongest
+> model your harness offers, then re-run `/vulnhunt`.
 
-Wait for the user. Only proceed past this step once they are on Opus, or if they
-explicitly reply that they want to continue on the current model anyway.
+Wait for the user. Only proceed past this step once they confirm — either by
+switching to the host's most capable reasoning model, or by explicitly replying
+that they want to continue on the current model anyway.
 
 Skip this check under path **A** (agent-driven); the agent controls the model.
 
@@ -76,9 +76,10 @@ exploitable vulnerabilities.
    with vague "low impact" reasoning. The gates are the precision filter.
 2. **Follow the data**: Every vulnerability report must include a concrete data flow
    from an attacker-controlled source to a dangerous sink.
-3. **Prove it**: Every finding must have a PoC (runnable or static trace). If you
-   can't demonstrate exploitability, downgrade to "Potential" and explain what would
-   need to be true for it to be exploitable.
+3. **Prove it**: Every finding must have a PoC. A **structural** claim may carry a
+   static trace; a **behavioural** claim needs an executed PoC (see the verdict
+   vocabulary below). If nothing could be executed, record HOLD-UNVERIFIED and say
+   what would need to be true for it to be exploitable.
 4. **Fix it right**: Proposed fixes must eliminate the vulnerability class, not just
    block the specific PoC payload.
 5. **Production code only**: Only audit first-party production source code. Always
@@ -114,7 +115,7 @@ primary analysis instruments. Use them liberally:
 - **Glob** `"**/*.go"`, `"**/*.js"`, etc. — discover files by language/pattern.
 - **Grep** for dangerous API calls, sinks, entry points, symbol usages, and data flow.
 - **Read** files to inspect full function bodies, context, and validation logic.
-- **Agent (Explore)** — for broader codebase exploration when simple searches aren't enough.
+- **Exploration subagent** — for broader codebase exploration when simple searches aren't enough.
 
 ### Investigation Discipline
 
@@ -226,9 +227,15 @@ variant. See "Build-Time Code Swapping" in Phase 1 for how to detect this.
    See top of this file. Do not proceed until both pass.
 
 2. **Hunt→Report**: This is the core of the audit. Execute steps A-E once.
-   **After each phase completes, run `/cost` and report the result to the user.**
+   **After each phase completes, check token usage and report the result to the user.**
 
-   **A. Phase 1 - Recon (subagent)**: Launch a `general-purpose` subagent:
+   **A. Phase 1 - Recon (subagent)**: Before launching recon, run
+   `vh scaffold-inputs "<target>" --out "${VULNHUNT_DIR}/inputs_scaffold.md"`.
+   If that exits non-zero, or `vh` is not on PATH, the breadth gate is NOT RUN:
+   skip check-phase and record the reason. The orchestrator owns
+   `inputs_scaffold.md`; recon must not rewrite it — it is the floor the gate reads.
+
+   Launch a subagent:
    > Your scan directory (absolute path) is `${VULNHUNT_DIR}`. Follow the prompt
    > in `${PHASES_DIR}/phase1_recon.md`. Write output to
    > `${VULNHUNT_DIR}/phase1_output.md`. IMPORTANT: Your return message must
@@ -237,54 +244,80 @@ variant. See "Build-Time Code Swapping" in Phase 1 for how to detect this.
    **Do NOT read this file in full.** Read ONLY the partition table and input
    inventory table for dispatch — not the analysis, sink findings, or candidates.
 
+   Then run the gate:
+   `vh check-phase 1 "${VULNHUNT_DIR}" > "${VULNHUNT_DIR}/phase1_gate.txt" 2>&1`.
+   **Gate outcome rule (all phases).** You write the gate file, not the tool;
+   `2>&1` keeps the exit-2 reason.
+   - exit 0: continue.
+   - exit 1: hand the file's contents verbatim to that phase's agent, re-dispatch
+     it once, then re-check. A second exit 1 stops the scan: write
+     `${VULNHUNT_DIR}/README.md` whose first line is exactly
+     `# VulnHunter scan STOPPED: phase <n> gate failed`, then the violations.
+     Do not run later phases. For phase 4 the report already exists: do not
+     replace it; set its `**Report gate**: FAIL (<rules>)` field instead.
+   - exit 2: NOT RUN; the scan continues.
+   Append one status line to the gate file: `PASS`, `FAIL (<rules>)`,
+   `NOT RUN (<reason>)`, or `NOT ENFORCED (<reason>)` when a warning fired.
+   Steps 2.B–2.E and step 3 point here; do not restate this rule.
+
    **B. Phase 2 - Hunt (dispatch)**: Read `${PHASES_DIR}/phase2_hunt.md`.
    Create partition data files by extracting each partition's inputs, file scope,
    shared infrastructure catalog, and threat model into:
    `${VULNHUNT_DIR}/partitions/sg-{N}_data.md` (one per partition).
    Then dispatch class-group trace agents using the template in phase2_hunt.md.
    **Minimum agent count = (3 × partition_count) + 1 sink-driven.**
-   Verify all result files exist in `${VULNHUNT_DIR}/results/` before proceeding.
    Do NOT investigate candidates directly or dispatch per-hypothesis agents.
+   Then run `vh check-phase 2 "${VULNHUNT_DIR}" > "${VULNHUNT_DIR}/phase2_gate.txt" 2>&1`
+   and apply the gate outcome rule from step 2.A.
 
-   **C. Phase 2b - Verify (subagent)**: Launch a `general-purpose` subagent:
+   **C. Phase 2b - Verify (subagent)**: Launch a subagent:
    > Your scan directory is `${VULNHUNT_DIR}`. Follow the prompt in
    > `${PHASES_DIR}/phase2b_verify.md`. Read all result files from
    > `${VULNHUNT_DIR}/results/`. Write output to
    > `${VULNHUNT_DIR}/phase2b_output.md`. IMPORTANT: Return ≤20 words.
-   Verify output file exists.
+   Then run `vh check-phase 2b "${VULNHUNT_DIR}" > "${VULNHUNT_DIR}/phase2b_gate.txt" 2>&1`
+   and apply the gate outcome rule from step 2.A.
 
-   **D. Phase 3a+3b+3c - Reproduce, Test, Fix**: Launch a `general-purpose` subagent:
+   **D. Phase 3a+3b+3c - Build PoC, Measure Impact, Fix**: Launch a subagent:
    > Your scan directory is `${VULNHUNT_DIR}`. Follow the prompts in
-   > `${PHASES_DIR}/phase3_reproduce_test.md` and `${PHASES_DIR}/phase3c_fixes.md`.
-   > Read confirmed findings from `${VULNHUNT_DIR}/phase2b_output.md`.
+   > `${PHASES_DIR}/phase3a_build_poc.md`, `${PHASES_DIR}/phase3b_measure_impact.md`,
+    > and `${PHASES_DIR}/phase3c_fixes.md`.
+   > Read confirmed findings and Medium+ HOLD-UNVERIFIED findings from
+   > `${VULNHUNT_DIR}/phase2b_output.md` (HOLDs are probe tasks, not PoC targets).
    > Write PoCs to `${VULNHUNT_DIR}/poc/` and exploit tests to
    > `${VULNHUNT_DIR}/exploit_tests/`. Write the phase summary (VULN-NNN
    > assignment table, per-finding fix strategies) to
    > `${VULNHUNT_DIR}/phase3_output.md` — that exact filename, at the
    > results-dir top level. Do NOT name the file after a prompt
    > (`phase3c_fixes.md`, etc.). IMPORTANT: Return ≤20 words.
-   Verify `${VULNHUNT_DIR}/phase3_output.md` exists alongside the
-   populated `poc/` and `exploit_tests/` directories.
+   If Phase 2b produced only HOLDs, an empty `poc/` is correct:
+   `phase3_output.md` carries the probe records instead. Then run
+   `vh check-phase 3 "${VULNHUNT_DIR}" > "${VULNHUNT_DIR}/phase3_gate.txt" 2>&1`
+   and apply the gate outcome rule from step 2.A.
 
-   **E. Phase 3d - Sweep**: Launch a `general-purpose` subagent:
+   **E. Phase 3d - Sweep**: Launch a subagent:
    > Your scan directory is `${VULNHUNT_DIR}`. Follow the prompt in
    > `${PHASES_DIR}/phase3d_sweep.md`. Read confirmed findings from
    > `${VULNHUNT_DIR}/poc/`. Write the sweep table and per-instance
    > triage to `${VULNHUNT_DIR}/phase3d_output.md` — that exact filename,
    > at the results-dir top level. Do NOT name the file after the prompt
    > (`phase3d_sweep.md`). IMPORTANT: Return ≤20 words.
-   Verify `${VULNHUNT_DIR}/phase3d_output.md` exists.
+   Then re-run `vh check-phase 3 "${VULNHUNT_DIR}" > "${VULNHUNT_DIR}/phase3_gate.txt" 2>&1`
+   and apply the gate outcome rule from step 2.A; `phase3d_output.md` is read by the report.
 
 3. **Write report** (after Phase 3d is complete):
 
    Read `${PHASES_DIR}/phase4_report.md`. Compile the final report from the
    output files in `${VULNHUNT_DIR}/`.
 
-   **Before writing the report, cross-check instance counts:**
-   For each root cause in the sweep table, the number of Candidates must equal the
-   number of VULN-NNN findings with that root cause (confirmed) plus the number
-   explicitly eliminated or downgraded to Code Smell. If the counts don't match,
-   you dropped instances — validate and add them.
+   **Before writing the report, cross-check instance counts.** For each root
+   cause, every instance is counted once:
+
+   `Candidates = confirmed findings + eliminated/downgraded to Code Smell + Held`
+
+   `Held` is its own column: an instance that became a HOLD is not also counted
+   as a Candidate. If the counts don't match, you dropped instances — validate
+   and add them.
 
    **STOP — count check before writing the summary table.**
    List every confirmed exploit test PASS. Each PASS is one
@@ -293,7 +326,21 @@ variant. See "Build-Time Code Swapping" in Phase 1 for how to detect this.
    Do NOT group multiple sink locations under one VULN-NNN. Go back and create
    the missing entries — each needs its own PoC file and exploit test file.
 
-   Save all artifacts to `${VULNHUNT_DIR}/` and generate the README.
+   **Then count the HOLDs.** Every Phase 2b `HOLD-UNVERIFIED` lands in exactly
+   one place, and the three sum to the Phase 2b HOLD total: (a) the Unverified
+   section, still open; (b) the confirmed rows, because a probe promoted it;
+   (c) the verification table as a FALSE POSITIVE, because an `executed-probe`
+   disproved it. A HOLD in none of the three was dropped.
+
+   A Medium+ HOLD whose probe could not run goes in the Unverified section with
+   its severity written "High (unverified)", the probe named, and the missing
+   dependency stated.
+
+   Save all artifacts to `${VULNHUNT_DIR}/` and generate the README. After the
+   README is written, run
+   `vh check-phase 4 "${VULNHUNT_DIR}" > "${VULNHUNT_DIR}/phase4_gate.txt" 2>&1`
+   and apply the gate outcome rule from step 2.A. Then set the README's
+   `**Report gate**:` field to the gate file's status line.
 
 ### What the report contains
 
@@ -304,6 +351,36 @@ The final report contains:
 - Proposed fix strategies (descriptions, not applied edits)
 - The sweep verification table from Phase 3d
 - Code smells in a separate section
+- The **Unverified** section: every `HOLD-UNVERIFIED` candidate with its open
+  question and the probe that would settle it
+
+### Verdict vocabulary — the canonical definitions
+
+The single authoritative definition of these terms. Phase files,
+`runtime-provisioner`, and report templates use them with these meanings and do
+not restate them.
+
+A claim is **structural** when it is about this codebase's own control or data
+flow (a check on the path, an unreachable branch) — re-reading the source settles
+it. A claim is **behavioural** when it is about what a parser, library,
+sanitizer, encoder, or backend *does* with a value — only executing it settles it.
+
+- **CONFIRMED** — the vulnerability is proven. A behavioural confirmation needs a
+  PoC executed at the real boundary; a structural one may rest on `static-trace`
+  (its Phase 3a artifact is the data-flow trace). Proceeds to Phase 3 with a
+  severity.
+- **FALSE POSITIVE** — eliminated by a structural claim on `static-trace`, or by
+  a behavioural claim closed with `executed-probe` / `runtime-test`. Never by a
+  behavioural claim that was only read.
+- **HOLD-UNVERIFIED** — the closing claim is behavioural and no probe has settled
+  it. Neither confirmed nor refuted. Always carries its probe:
+  `HOLD-UNVERIFIED — probe: <what to call, with what payload, fed to what>`.
+  Medium+ potential → Phase 3a probe task; Low → the report's Unverified section.
+  **Never** silently dropped, **never** counted as confirmed.
+
+  Not a synonym for `vulnhunter-fix-verify`'s `INCONCLUSIVE` (the cited location
+  no longer exists), and not a **Code Smell** (a pattern that is not a security
+  claim and needs no probe).
 
 ### Stopping Rules
 
@@ -311,17 +388,26 @@ The final report contains:
 by the gates, verification, or exploit testing, report "no exploitable
 vulnerabilities found", list the code smells (if any), and stop.
 
+**HOLD-UNVERIFIED items are reported, not dropped.** If candidates remain in
+HOLD when the run stops, list them in the Unverified section with their probes.
+
 **Do not soften criteria to maintain output.** If the only remaining candidates
 are theoretical attacks, code patterns with downstream mitigations, or weaker
 variants of already-fixed issues — those are code smells, not vulnerabilities.
 Put them in the Code Quality section and stop.
+
+**A downstream mitigation is only a Code Smell when it is structural** (visible
+in this repository). A mitigation that lives in a dependency — "the sanitizer
+handles it", "the parser rejects it" — is behavioural: record it as
+`HOLD-UNVERIFIED` with a named probe, not as a Code Smell.
 
 
 ---
 
 ## Phase Loading Instructions
 
-Phase files are in `${CLAUDE_SKILL_DIR}/phases/`. Use this as `PHASES_DIR`.
+Phase files live in the `phases/` directory inside the directory containing this
+SKILL.md. Use that directory as `PHASES_DIR`.
 
 **Your role is ORCHESTRATOR — you dispatch subagents and verify output files.
 You do NOT perform analysis yourself. Keep your context lean.**
@@ -343,10 +429,17 @@ installed correctly. Run install.sh from the vulnhunter repository root."
 - `phase2_shared.md` — trace agent shared instructions (agents read directly)
 - `phase2_class_{inj,nav,log}.md` — class-specific vuln references (agents read)
 - `phase2b_verify.md` — verification subagent prompt
-- `phase3_reproduce_test.md` — reproduce/test subagent prompt
+- `phase3a_build_poc.md` — working-PoC builder prompt (runtime from Phase 2b)
+- `phase3b_measure_impact.md` — impact-measurement prompt (impact-unit table, Measured Impact block)
 - `phase3c_fixes.md` — fixes subagent prompt
 - `phase3d_sweep.md` — sweep subagent prompt
 - `phase4_report.md` — report format (you read this for final report)
 
-If the audit ends early (zero findings after Phase 2b), skip to step 3 (Write
-report). You MUST still read and follow `${PHASES_DIR}/phase4_report.md`.
+If the audit ends early — zero CONFIRMED findings **and** zero HOLDs after
+Phase 2b — skip to step 3 (Write report). You MUST still read and follow
+`${PHASES_DIR}/phase4_report.md`.
+
+**Zero CONFIRMED is not zero findings.** If Phase 2b left Medium+ HOLDs, continue
+to Phase 3a so each gets its probe. Low HOLDs are deferred by severity and go
+straight to the Unverified section. Write Phase 4 once every HOLD is promoted,
+disproved, proven unrunnable, or deferred as Low.

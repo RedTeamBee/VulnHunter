@@ -125,17 +125,24 @@ generic Gate 2b in the shared file:
   the project's own code) and list the exact characters/patterns it transforms.
   If the source is minified or unavailable, use option (b).
 
+  Option (a) is sufficient only for a **structural** claim. If the deciding
+  behaviour belongs to a downstream consumer (parser, template engine, query
+  builder), use option (b) and feed the sanitizer's output to that consumer — or
+  record `HOLD-UNVERIFIED` with that probe named. Never mark it SAFE on reading.
+
   **(b) Construct a test expression** that proves the sanitizer's behavior on
   attack-relevant characters for the sink context. For URL sinks, test: `&`, `=`,
   `?`, `/`, `..`, `#`, `%`. For SQL sinks, test: `'`, `"`, `;`, `--`. For command
   sinks, test: `;`, `|`, `&`, `` ` ``, `$()`. For HTML sinks, test: `<`, `>`,
-  `"`, `'`, `&`. Write the test as a runnable one-liner, e.g.:
+  `"`, `'`, `&`. Write the test as a runnable one-liner that carries the result
+  **through to the real consumer** — printing the sanitizer's output alone is
+  option (a) in executable form, e.g.:
   `node -e "const xss = require('xss'); console.log(xss('X&injected=true'))"`
 
   **(c) If you cannot read the source or construct a test** (e.g., the dependency
-  isn't installed, or the language has no REPL), state this explicitly and
-  **treat the sanitizer as ineffective** — do NOT assume it works. Proceed to
-  Gate 3 with the finding intact.
+  isn't installed, or the language has no REPL), state this explicitly. A
+  structural claim: treat the sanitizer as ineffective and proceed to Gate 3. A
+  behavioural claim: record **HOLD-UNVERIFIED** with the probe that would settle it.
 
 - **Verify the sanitizer matches the sink context.** A sanitizer that encodes `<`
   and `>` (HTML context) does NOT protect a URL sink — it won't encode `&`, `=`,

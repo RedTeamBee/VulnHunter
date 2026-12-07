@@ -2,8 +2,9 @@
 
 import json
 import os
-import subprocess
 import time
+import urllib.error
+import urllib.request
 
 from local_harness.config import (
     JUDGE_MAX_RETRIES,
@@ -13,6 +14,7 @@ from local_harness.config import (
     JUDGE_TIMEOUT,
     MODEL,
 )
+from local_harness.scan import _is_regular_file
 
 JUDGE_SYSTEM_PROMPT = """You are a security finding comparator. Your job is to determine whether a vulnerability scanner's output detected specific known vulnerabilities.
 
@@ -47,9 +49,13 @@ Output ONLY a valid JSON array with one object per benchmark finding:
 def read_results_report(results_dir):
     """Read the scanner's README.md report from a results directory."""
     readme_path = os.path.join(results_dir, "README.md")
-    if not os.path.isfile(readme_path):
+    # The results dir is written by an agent working on untrusted code: only
+    # read a real regular file, never a symlink to a host file (or a FIFO).
+    # (upstream #8)
+    if not _is_regular_file(readme_path):
         return None
-    with open(readme_path, "r") as f:
+    fd = os.open(readme_path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+    with os.fdopen(fd, "r") as f:
         return f.read()
 
 
@@ -66,10 +72,12 @@ def judge_findings_batch(results_report, findings, model=None):
     if model is None:
         model = MODEL
 
-    findings_text = "\n\n".join([
-        f"### Benchmark Finding: {f['finding_id']} (Type: {f['type']})\n{f['description']}"
-        for f in findings
-    ])
+    findings_text = "\n\n".join(
+        [
+            f"### Benchmark Finding: {f['finding_id']} (Type: {f['type']})\n{f['description']}"
+            for f in findings
+        ]
+    )
 
     prompt = f"""## Scanner Results Report
 
@@ -89,41 +97,116 @@ For EACH benchmark finding above, determine if the scanner detected it. Respond 
 
     for attempt in range(JUDGE_MAX_RETRIES + 1):
         try:
-            result = subprocess.run(
-                ["claude", "-p", prompt,
-                 "--output-format", "text",
-                 "--model", model,
-                 "--system-prompt", JUDGE_SYSTEM_PROMPT],
-                capture_output=True, text=True, timeout=JUDGE_TIMEOUT,
-            )
-        except subprocess.TimeoutExpired:
-            return [{"finding_id": f["finding_id"], "detected": None,
-                     "confidence": None, "reasoning": "judge timed out",
-                     "matched_finding_id": None} for f in findings]
+            result = _invoke_judge(prompt, model)
+        except TimeoutError:
+            return [
+                {
+                    "finding_id": f["finding_id"],
+                    "detected": None,
+                    "confidence": None,
+                    "reasoning": "judge timed out",
+                    "matched_finding_id": None,
+                }
+                for f in findings
+            ]
 
         if result.returncode != 0 and _is_judge_rate_limited(result):
             if attempt < JUDGE_MAX_RETRIES:
-                print(f"    [judge] 429 rate limit on attempt {attempt + 1}, "
-                      f"retrying in {backoff:.0f}s ...", flush=True)
+                print(
+                    f"    [judge] 429 rate limit on attempt {attempt + 1}, "
+                    f"retrying in {backoff:.0f}s ...",
+                    flush=True,
+                )
                 time.sleep(backoff)
                 backoff = min(backoff * JUDGE_RETRY_BACKOFF_MULTIPLIER, JUDGE_RETRY_MAX_BACKOFF)
                 continue
-            return [{"finding_id": f["finding_id"], "detected": None,
-                     "confidence": None,
-                     "reasoning": "judge failed: 429 rate limit (retries exhausted)",
-                     "matched_finding_id": None} for f in findings]
+            return [
+                {
+                    "finding_id": f["finding_id"],
+                    "detected": None,
+                    "confidence": None,
+                    "reasoning": "judge failed: 429 rate limit (retries exhausted)",
+                    "matched_finding_id": None,
+                }
+                for f in findings
+            ]
 
         if result.returncode != 0:
-            error = result.stderr.strip()[:200] if result.stderr else f"exit code {result.returncode}"
-            return [{"finding_id": f["finding_id"], "detected": None,
-                     "confidence": None, "reasoning": f"judge failed: {error}",
-                     "matched_finding_id": None} for f in findings]
+            error = (
+                result.stderr.strip()[:200] if result.stderr else f"exit code {result.returncode}"
+            )
+            return [
+                {
+                    "finding_id": f["finding_id"],
+                    "detected": None,
+                    "confidence": None,
+                    "reasoning": f"judge failed: {error}",
+                    "matched_finding_id": None,
+                }
+                for f in findings
+            ]
 
         return _parse_judge_output(result.stdout, findings)
 
 
+def _invoke_judge(prompt, model):
+    """One chat completion against the host's OpenAI-compatible endpoint.
+
+    ``VULNHUNT_BASE_URL`` is the endpoint the harness is already using.
+    There is no default and no vendor CLI.
+    """
+    base = os.environ.get("VULNHUNT_BASE_URL", "").rstrip("/")
+    if not base:
+        return type(
+            "R", (), {"returncode": 2, "stdout": "", "stderr": "VULNHUNT_BASE_URL is not set"}
+        )()
+    if not model:
+        model = os.environ.get("VULNHUNT_MODEL", "")
+    if not model:
+        return type(
+            "R", (), {"returncode": 2, "stdout": "", "stderr": "VULNHUNT_MODEL is not set"}
+        )()
+    payload = json.dumps(
+        {
+            "model": model,
+            "messages": [
+                {"role": "system", "content": JUDGE_SYSTEM_PROMPT},
+                {"role": "user", "content": prompt},
+            ],
+            "temperature": 0,
+        }
+    ).encode()
+    request = urllib.request.Request(
+        base + "/chat/completions",
+        data=payload,
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=JUDGE_TIMEOUT) as response:
+            body = json.loads(response.read().decode())
+    except urllib.error.HTTPError as exc:
+        detail = exc.read().decode(errors="replace")[:200]
+        return type("R", (), {"returncode": 1, "stdout": "", "stderr": f"{exc.code} {detail}"})()
+    except TimeoutError as exc:
+        raise TimeoutError(str(exc)) from exc
+    except urllib.error.URLError as exc:
+        if isinstance(getattr(exc, "reason", None), TimeoutError):
+            raise TimeoutError(str(exc.reason)) from exc
+        return type("R", (), {"returncode": 1, "stdout": "", "stderr": str(exc.reason)})()
+    try:
+        text = body["choices"][0]["message"]["content"]
+    except (KeyError, IndexError, TypeError):
+        return type(
+            "R",
+            (),
+            {"returncode": 1, "stdout": "", "stderr": "judge response had no message content"},
+        )()
+    return type("R", (), {"returncode": 0, "stdout": text, "stderr": ""})()
+
+
 def _is_judge_rate_limited(result):
-    """Detect 429 rate limiting from claude CLI output."""
+    """Detect an HTTP 429 from the completion endpoint."""
     combined = (result.stderr or "") + (result.stdout or "")
     return "429" in combined and ("rate_limit" in combined or "rate limit" in combined.lower())
 
@@ -136,16 +219,67 @@ def _parse_judge_output(raw_output, findings):
     start = text.find("[")
     end = text.rfind("]")
     if start != -1 and end != -1:
-        text = text[start:end + 1]
+        text = text[start : end + 1]
 
     try:
         judgments = json.loads(text)
         if isinstance(judgments, list):
-            return judgments
+            return _reconcile_judgments(judgments, findings)
     except json.JSONDecodeError:
         pass
 
     # If parsing fails, return error judgments
-    return [{"finding_id": f["finding_id"], "detected": None,
-             "confidence": None, "reasoning": "failed to parse judge output",
-             "matched_finding_id": None} for f in findings]
+    return [
+        {
+            "finding_id": f["finding_id"],
+            "detected": None,
+            "confidence": None,
+            "reasoning": "failed to parse judge output",
+            "matched_finding_id": None,
+        }
+        for f in findings
+    ]
+
+
+def _reconcile_judgments(judgments, findings):
+    """Return one verdict per requested ID; incomplete evidence is an error."""
+    by_id = {f["finding_id"]: [] for f in findings}
+    for judgment in judgments:
+        if not isinstance(judgment, dict):
+            continue
+        fid = judgment.get("finding_id")
+        if isinstance(fid, str) and fid in by_id:
+            by_id[fid].append(judgment)
+
+    reconciled = []
+    for finding in findings:
+        fid = finding["finding_id"]
+        candidates = by_id[fid]
+        reason = None
+        if not candidates:
+            reason = "judge omitted verdict"
+        elif len(candidates) != 1:
+            reason = "judge returned duplicate verdicts"
+        else:
+            verdict = candidates[0]
+            if type(verdict.get("detected")) is not bool:
+                reason = "judge returned invalid detected value"
+            elif (
+                verdict.get("confidence") not in (None, "high", "medium", "low")
+                or not isinstance(verdict.get("reasoning", ""), str)
+                or not isinstance(verdict.get("matched_finding_id"), (str, type(None)))
+            ):
+                reason = "judge returned malformed verdict metadata"
+        if reason is None:
+            reconciled.append(verdict)
+        else:
+            reconciled.append(
+                {
+                    "finding_id": fid,
+                    "detected": None,
+                    "confidence": None,
+                    "reasoning": reason,
+                    "matched_finding_id": None,
+                }
+            )
+    return reconciled

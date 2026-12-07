@@ -1,12 +1,20 @@
 """Tests for local_harness.benchmark.analyze_misses."""
 
 import json
+import os
 import subprocess
+import sys
 import types
-
-import pytest
+from pathlib import Path
 
 import local_harness.benchmark.analyze_misses as am
+import pytest
+from local_harness.config import PHASES_DIR
+
+from vulnhunter_common import hostcmd as hostcmd_mod
+
+# Top of the repository: harness/tests/ -> harness/ -> repository root.
+REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
 
 
 def _proc(returncode=0, stdout="", stderr=""):
@@ -14,8 +22,10 @@ def _proc(returncode=0, stdout="", stderr=""):
 
 
 def test_extract_identifiers():
-    desc = ("The endpoint /api/users/{id} in handler getUser calls "
-            "queryDatabase() in src/db/users.py without validation")
+    desc = (
+        "The endpoint /api/users/{id} in handler getUser calls "
+        "queryDatabase() in src/db/users.py without validation"
+    )
     ids = am.extract_identifiers(desc)
     assert any(i.endswith("users.py") for i in ids)
     assert "/api/users/{id}" in ids
@@ -83,7 +93,8 @@ def test_locate_loss_phase_phase2b_reject(tmp_path):
     rd = tmp_path / "rd"
     rd.mkdir()
     (rd / "phase2b_output.md").write_text(
-        "Candidate in src/app.py getUser was REJECTED as false positive\n")
+        "Candidate in src/app.py getUser was REJECTED as false positive\n"
+    )
     finding = {"description": "getUser in src/app.py", "type": "SQLi"}
     phase, ev = am.locate_loss_phase(str(rd), finding)
     assert phase == "phase2b"
@@ -96,7 +107,8 @@ def test_locate_loss_phase_phase2_non_candidate(tmp_path):
     results = rd / "results"
     results.mkdir()
     (results / "sg-1_inj_results.md").write_text(
-        "Traced getUser in src/app.py -> disposition SAFE\n")
+        "Traced getUser in src/app.py -> disposition SAFE\n"
+    )
     finding = {"description": "getUser in src/app.py", "type": "SQLi"}
     phase, ev = am.locate_loss_phase(str(rd), finding)
     assert phase == "phase2_inj"
@@ -122,7 +134,6 @@ def test_locate_loss_phase_dispatch_loss(tmp_path):
 
 def test_build_diagnostic_prompt(monkeypatch, tmp_path):
     monkeypatch.setattr(am, "BENCHMARK_DIR", str(tmp_path))
-    monkeypatch.setattr(am, "REPO_ROOT", str(tmp_path))
     (tmp_path / "myrepo.json").write_text("[]")
     finding = {"finding_id": "F1", "type": "SQLi", "description": "d", "repo_name": "myrepo"}
     prompt = am.build_diagnostic_prompt(finding, "phase1", "evidence", "/rd", "/repo")
@@ -142,25 +153,48 @@ def test_parse_diagnostic_output_invalid():
 
 
 def test_invoke_diagnostic_success(monkeypatch):
-    monkeypatch.setattr(am.subprocess, "run",
-                        lambda *a, **k: _proc(0, stdout='{"root_cause":"rc"}'))
+    monkeypatch.setenv("VULNHUNT_HOST_CMD", f"{sys.executable} host-oneshot")
+    monkeypatch.setattr(
+        hostcmd_mod.subprocess,
+        "run",
+        lambda *a, **k: _proc(0, stdout='{"root_cause":"rc"}'),
+    )
     finding = {"finding_id": "F1", "type": "SQLi", "description": "d", "repo_name": "r"}
     out = am.invoke_diagnostic(finding, "phase1", "ev", "/rd", "/repo")
     assert out["root_cause"] == "rc"
 
 
+def test_phase_prompt_files_exist():
+    """Every prompt file named for a loss phase exists in the phases dir.
+
+    Ours resolves PHASE_TO_PROMPT basenames against config.PHASES_DIR (which
+    honors VULNHUNT_SKILLS_DIR and falls back to the vulnhunt/ copy in this
+    repo); upstream's variant checked repo-root-relative paths instead.
+    """
+    missing = [
+        prompt_file
+        for prompt_files in am.PHASE_TO_PROMPT.values()
+        for prompt_file in prompt_files
+        if not (Path(PHASES_DIR) / prompt_file).is_file()
+    ]
+    assert not missing, missing
+
+
 def test_invoke_diagnostic_timeout(monkeypatch):
+    monkeypatch.setenv("VULNHUNT_HOST_CMD", f"{sys.executable} host-oneshot")
+
     def boom(*a, **k):
         raise subprocess.TimeoutExpired(cmd="claude", timeout=1)
-    monkeypatch.setattr(am.subprocess, "run", boom)
+
+    monkeypatch.setattr(hostcmd_mod.subprocess, "run", boom)
     finding = {"finding_id": "F1", "type": "SQLi", "description": "d", "repo_name": "r"}
     out = am.invoke_diagnostic(finding, "phase1", "ev", "/rd", "/repo")
     assert out["root_cause"] == "diagnostic timed out"
 
 
 def test_invoke_diagnostic_nonzero(monkeypatch):
-    monkeypatch.setattr(am.subprocess, "run",
-                        lambda *a, **k: _proc(3, stderr="boom"))
+    monkeypatch.setenv("VULNHUNT_HOST_CMD", f"{sys.executable} host-oneshot")
+    monkeypatch.setattr(hostcmd_mod.subprocess, "run", lambda *a, **k: _proc(3, stderr="boom"))
     finding = {"finding_id": "F1", "type": "SQLi", "description": "d", "repo_name": "r"}
     out = am.invoke_diagnostic(finding, "phase1", "ev", "/rd", "/repo")
     assert "diagnostic failed" in out["root_cause"]
@@ -172,14 +206,24 @@ def test_write_analysis_json_and_report(monkeypatch, tmp_path):
     md_out = tmp_path / "miss.md"
     monkeypatch.setattr(am, "ANALYSIS_JSON", str(json_out))
     monkeypatch.setattr(am, "ANALYSIS_REPORT", str(md_out))
-    analyses = [{
-        "finding_id": "F1", "type": "SQLi", "repo_name": "repo",
-        "loss_phase": "phase1", "evidence": "ev",
-        "diagnostic": {"root_cause": "rc", "prompt_file": "p",
-                       "section_to_change": "s", "suggested_change": "c",
-                       "change_type": "add", "false_positive_risk": "low",
-                       "risk_explanation": "none"},
-    }]
+    analyses = [
+        {
+            "finding_id": "F1",
+            "type": "SQLi",
+            "repo_name": "repo",
+            "loss_phase": "phase1",
+            "evidence": "ev",
+            "diagnostic": {
+                "root_cause": "rc",
+                "prompt_file": "p",
+                "section_to_change": "s",
+                "suggested_change": "c",
+                "change_type": "add",
+                "false_positive_risk": "low",
+                "risk_explanation": "none",
+            },
+        }
+    ]
     am.write_analysis_json(analyses)
     am.write_analysis_report(analyses)
     assert json.loads(json_out.read_text())[0]["finding_id"] == "F1"
@@ -188,16 +232,14 @@ def test_write_analysis_json_and_report(monkeypatch, tmp_path):
 
 def test_get_finding_description(monkeypatch, tmp_path):
     monkeypatch.setattr(am, "BENCHMARK_DIR", str(tmp_path))
-    (tmp_path / "r.json").write_text(json.dumps(
-        [{"finding_id": "F1", "description": "the desc"}]))
+    (tmp_path / "r.json").write_text(json.dumps([{"finding_id": "F1", "description": "the desc"}]))
     assert am._get_finding_description("F1", {}) == "the desc"
     assert am._get_finding_description("MISSING", {}) == ""
 
 
 def _state_file(tmp_path, judgments, scan_targets=None):
     sf = tmp_path / "state.json"
-    sf.write_text(json.dumps({"judgments": judgments,
-                              "scan_targets": scan_targets or {}}))
+    sf.write_text(json.dumps({"judgments": judgments, "scan_targets": scan_targets or {}}))
     return str(sf)
 
 
@@ -226,8 +268,7 @@ def test_main_analyzes_miss(monkeypatch, tmp_path):
     rd.mkdir()
     sf = _state_file(
         tmp_path,
-        {"F1": {"detected": False, "type": "SQLi", "repo_name": "repo",
-                "scan_target": "t1"}},
+        {"F1": {"detected": False, "type": "SQLi", "repo_name": "repo", "scan_target": "t1"}},
         {"t1": {"results_dir": str(rd)}},
     )
     monkeypatch.setattr(am, "RESULTS_DIR", str(tmp_path))
@@ -235,8 +276,9 @@ def test_main_analyzes_miss(monkeypatch, tmp_path):
     monkeypatch.setattr(am, "ANALYSIS_REPORT", str(tmp_path / "a.md"))
     monkeypatch.setattr(am, "_get_finding_description", lambda fid, st: "desc")
     monkeypatch.setattr(am, "locate_loss_phase", lambda rd_, m: ("phase1", "ev"))
-    monkeypatch.setattr(am, "invoke_diagnostic",
-                        lambda *a, **k: {"root_cause": "rc", "false_positive_risk": "low"})
+    monkeypatch.setattr(
+        am, "invoke_diagnostic", lambda *a, **k: {"root_cause": "rc", "false_positive_risk": "low"}
+    )
     monkeypatch.setattr(am.sys, "argv", ["am", "--state-file", sf, "--verbose"])
     am.main()
     assert json.loads((tmp_path / "a.json").read_text())[0]["finding_id"] == "F1"
@@ -245,8 +287,7 @@ def test_main_analyzes_miss(monkeypatch, tmp_path):
 def test_main_miss_no_results_dir(monkeypatch, tmp_path):
     sf = _state_file(
         tmp_path,
-        {"F1": {"detected": False, "type": "SQLi", "repo_name": "repo",
-                "scan_target": "t1"}},
+        {"F1": {"detected": False, "type": "SQLi", "repo_name": "repo", "scan_target": "t1"}},
         {"t1": {"results_dir": None}},
     )
     monkeypatch.setattr(am, "ANALYSIS_JSON", str(tmp_path / "a.json"))
@@ -257,3 +298,71 @@ def test_main_miss_no_results_dir(monkeypatch, tmp_path):
     am.main()
     data = json.loads((tmp_path / "a.json").read_text())
     assert data[0]["loss_phase"] == "no_results"
+
+
+# --- regression: phase prompt paths must resolve (GitHub report #2) ----------
+# The map used to hold "skill/phases/..." paths joined onto a repo root, but
+# the prompts live in vulnhunt/phases/ (config.PHASES_DIR). Every path the
+# module hands the diagnosing agent must point at a real file.
+
+
+def test_phase_to_prompt_paths_resolve():
+    for phase, files in am.PHASE_TO_PROMPT.items():
+        for basename in files:
+            path = os.path.join(am.PHASES_DIR, basename)
+            assert os.path.isfile(path), f"{phase}: {path} does not exist"
+
+
+def test_phase_to_prompt_no_stale_directory_prefix():
+    for phase, files in am.PHASE_TO_PROMPT.items():
+        for basename in files:
+            assert not basename.startswith("skill/"), (
+                f"{phase}: {basename} still carries the stale skill/ prefix"
+            )
+            assert "/" not in basename, (
+                f"{phase}: {basename} should be a basename resolved via PHASES_DIR"
+            )
+
+
+def test_phase_to_prompt_references_real_phase_files():
+    # Each referenced basename must exist in the actual vulnhunt/phases dir.
+    on_disk = set(os.listdir(PHASES_DIR))
+    referenced = {b for files in am.PHASE_TO_PROMPT.values() for b in files}
+    assert referenced <= on_disk, f"stale references: {sorted(referenced - on_disk)}"
+
+
+def test_resolve_prompt_paths_returns_existing_files():
+    paths = am.resolve_prompt_paths("phase1")
+    assert paths == [os.path.join(am.PHASES_DIR, "phase1_recon.md")]
+    assert all(os.path.isfile(p) for p in paths)
+
+
+def test_resolve_prompt_paths_unknown_phase_falls_back():
+    paths = am.resolve_prompt_paths("no-such-phase")
+    assert os.path.isfile(paths[0])
+    assert paths[0].endswith("phase2_hunt.md")
+
+
+def test_diagnostic_prompt_paths_exist(tmp_path, monkeypatch):
+    # The prompt handed to the diagnostic agent must reference prompt files
+    # that actually exist, or the agent cannot identify the instruction gap.
+    monkeypatch.setattr(am, "BENCHMARK_DIR", str(tmp_path))
+    (tmp_path / "myrepo.json").write_text("[]")
+    finding = {"finding_id": "F1", "type": "SQLi", "description": "d", "repo_name": "myrepo"}
+    prompt = am.build_diagnostic_prompt(finding, "phase1", "evidence", "/rd", "/repo")
+    for line in prompt.splitlines():
+        if "Relevant prompt file(s):" in line:
+            for candidate in line.split(":", 1)[1].split(","):
+                candidate = candidate.strip()
+                if candidate and candidate != "unknown":
+                    assert os.path.isfile(candidate), f"prompt references missing file: {candidate}"
+        elif "All prompt files:" in line:
+            directory = line.split(":", 1)[1].strip()
+            assert os.path.isdir(directory), f"prompt references missing directory: {directory}"
+
+
+def test_diagnostic_system_prompt_names_real_directory():
+    # The output-format hint tells the agent how to spell prompt_file; it
+    # must match the real directory layout.
+    assert "skill/phases/" not in am.DIAGNOSTIC_SYSTEM_PROMPT
+    assert "vulnhunt/phases/" in am.DIAGNOSTIC_SYSTEM_PROMPT

@@ -59,3 +59,17 @@ work/
 # Stray dir from a mis-quoted URL (e.g. a test writing "https://..." as a path)
 https:/
 
+# Local working / scratch directories (dev workspace only, never published).
+# The skill-contract register is the one artifact here that must be committed
+# (tests/test_skill_contracts.py compares it to a fresh extraction).
+product_docs/*
+!product_docs/skill_requirements.md
+# Local checkouts and scratch dirs.
+dev/
+
+# Scan-output result dirs copied locally for benchmarking receipts
+*_VULNHUNT_RESULTS_*/
+*_RESULTS_*/
+
+
+# Probe: verify required-check context names (see issue #3).

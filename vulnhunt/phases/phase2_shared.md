@@ -9,7 +9,10 @@ These instructions apply to ALL class-group trace agents (INJ, NAV, LOG). Read y
 1. **Trace forward** from where the input enters the codebase. Follow it through
    every assignment, function call, and transformation until it either:
    - (a) reaches a dangerous sink without effective sanitization → **candidate**
-   - (b) is proven sanitized or type-constrained before every sink → **safe**
+   - (b) is proven sanitized or type-constrained before every sink → **safe**,
+     **only if the proof is structural**. If it rests on what a parser, template
+     engine, ORM, or library does with the value, record **HOLD-UNVERIFIED** with
+     the probe — Phase 2b never revisits a SAFE.
    - (c) exits the codebase (returned to caller, logged, discarded) → **safe**
    - (d) reaches a store (DB, cache, queue, in-memory state, session/global
      variable) → grep for ALL readers and trace EACH forward independently
@@ -43,6 +46,10 @@ These instructions apply to ALL class-group trace agents (INJ, NAV, LOG). Read y
 4. **Record the disposition** for this input in the inventory:
    - **CANDIDATE** (input #, sink file:line, vuln class) → proceeds to gates
    - **SAFE** (input #, reason: sanitized / type-constrained / not reaching sink)
+     — `sanitized` only when the claim is structural.
+   - **HOLD-UNVERIFIED** (input #, sink file:line, vuln class, the unsettled
+     behavioural claim, the probe that would settle it) → terminal for the trace
+     step (skips Gates 3–4); proceeds to Phase 2b as a candidate.
    - **DESIGN-INTENT** (input #, reason: this is the application's intended function)
    **Severity-context check:** Before recording a candidate's CWE, verify you
    classified under the **highest-severity context** the sink accepts. If the
@@ -57,6 +64,9 @@ These instructions apply to ALL class-group trace agents (INJ, NAV, LOG). Read y
    - URL encoder on SQL/command sink → NO
    - Format validator (regex, schema) on injection sink → NO (validates shape, not content)
    If mismatch → CANDIDATE, not SAFE.
+   A context match shows the sanitizer transforms the right characters, not that
+   the downstream consumer agrees. If a dependency decides it, a match means
+   **HOLD-UNVERIFIED**, not SAFE.
 5. Move to the next input.
 
 **Absent-input analysis (MANDATORY after completing the inventory):**
@@ -210,9 +220,13 @@ knowledge.** Your training data about library behavior may be wrong, stale, or
 incomplete. For EVERY defense (sanitizer, middleware, framework feature) in the
 data flow, you MUST:
   - **(a)** Read the defense's source code and confirm it actually blocks the
-    attack, OR
-  - **(b)** If the source is unavailable, **treat the defense as ineffective** —
-    do NOT assume it works. Proceed to Gate 3 with the finding intact.
+    attack — **sufficient only when the claim is structural**, OR
+  - **(b)** If the source is unavailable and the claim is structural, **treat
+    the defense as ineffective** — do NOT assume it works. Proceed to Gate 3 with
+    the finding intact.
+
+  When the claim is behavioural and you cannot execute against the real
+  consumer, record **HOLD-UNVERIFIED** with the probe named instead of (b).
 
 Verify the defense matches the context. A sanitizer for one context does NOT
 protect a different context (e.g., HTML sanitizer on URL sink — does not encode
@@ -233,7 +247,12 @@ methodology (options a/b/c with executable test construction). Use that expanded
 procedure for injection sinks.
 
 If effective, context-matched defense exists between source and sink, the finding
-is eliminated. If not, proceed to Gate 3.
+is eliminated — **only when the defense claim is structural.** A behavioural
+defense (auto-escaping, parameterisation, encoding inside a dependency) is
+executed against the real consumer or recorded `HOLD-UNVERIFIED` with its probe.
+
+If not eliminated, proceed to Gate 3 — **unless you recorded HOLD-UNVERIFIED,
+which is terminal here**: record it with its probe and stop iterating that input.
 
 **Gate 3: Does the attacker gain a NEW capability?**
 
@@ -242,7 +261,8 @@ You must AFFIRMATIVELY demonstrate what new outcome the attacker achieves.
 confirmation — you must state concretely what the attacker GETS. If the
 exploit test proves the mechanism works (crypto is reversible, injection
 reaches the sink, redirect fires) but you cannot articulate a concrete
-outcome the attacker could not already achieve, the finding is a Code Smell.
+outcome the attacker could not already achieve, the finding is a Code Smell —
+**only if you actually ran the exploit test.** An unexecuted finding stays a HOLD.
 
 The exploit test for Gate 3 must prove the OUTCOME, not the MECHANISM.
 

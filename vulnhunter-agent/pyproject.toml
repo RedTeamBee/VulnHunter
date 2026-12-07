@@ -21,7 +21,8 @@ dependencies = [
 dev = ["pytest", "pytest-cov", "pytest-asyncio", "syrupy", "respx", "hypothesis", "anyio"]
 
 [project.urls]
-homepage = "https://github.com/capitalone/vulnhunter"
+homepage = "https://github.com/nealbridges/VulnHunter"
+upstream = "https://github.com/capitalone/vulnhunter"
 
 [tool.setuptools.packages.find]
 where = ["."]
@@ -32,8 +33,9 @@ version = { attr = "vulnhunter.__version__" }
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-python_files = ["test_*.py"]
+python_files = ["test_*.py", "verify_*.py"]
 asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
 filterwarnings = [
     "error",
     "ignore::DeprecationWarning:claude_agent_sdk.*",

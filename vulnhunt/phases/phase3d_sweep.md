@@ -85,15 +85,22 @@ filename (`phase3d_sweep.md`) as the output filename.
 
 Present this table before proceeding:
 
-| Root Cause | Grep Pattern | Total Found | Candidates | Mitigated | Dev-Only | Remaining |
-|---|---|---|---|---|---|---|
-| [sanitizer] in [sink] context | `[pattern]` in `*.[ext]` | 20 | 3 | 15 | 2 | 0 |
-| Hardcoded secrets | `[pattern]` in [paths] | 5 | 3 | 0 | 2 | 0 |
-| Weak entropy | `[pattern]` | 4 | 1 | 3 (adequate) | 0 | 0 |
+| Root Cause | Grep Pattern | Total Found | Candidates | Mitigated | Held | Dev-Only | Remaining |
+|---|---|---|---|---|---|---|---|
+| [sanitizer] in [sink] context | `[pattern]` in `*.[ext]` | 20 | 3 | 15 | 0 | 2 | 0 |
+| Hardcoded secrets | `[pattern]` in [paths] | 5 | 3 | 0 | 0 | 2 | 0 |
+| Weak entropy | `[pattern]` | 4 | 1 | 2 (adequate) | 1 | 0 | 0 |
+
+**Held** = `HOLD-UNVERIFIED` instances (a mitigation resting on dependency
+behaviour). Candidates + Mitigated + Held + Dev-Only + Remaining = Total Found.
 
 Use the **total count from grepping**, not the count of instances you chose to
 highlight. If you found 20 instances and 3 are candidates, the table says
-"20 found, 3 candidates, 15 mitigated" — not "3 found, 3 fixed."
+"20 found, 3 candidates, 15 mitigated, 0 held" — not "3 found, 3 fixed."
+
+Every Held instance ends up in the report's `## Unverified` section, promoted, or
+disproved. The one equality to check:
+`Unverified (open) + promoted + disproved = Phase 2b HOLDs + sweep Held`.
 
 ### Sweep Instance Validation
 
@@ -103,7 +110,11 @@ For EVERY instance found by the sweep grep, triage it:
   state services, storage reads, and property getters** to verify the ultimate
   origin. "Looks server-controlled" at the immediate call site is not sufficient
 - What mitigation exists (if any): sanitizer, encoding, type coercion, dev-only route
-- Triage verdict: **CANDIDATE** / **MITIGATED** (with reason) / **DEV-ONLY**
+- Triage verdict: **CANDIDATE** / **MITIGATED** (with reason) / **DEV-ONLY** /
+  **HOLD-UNVERIFIED** (with the probe required)
+
+  MITIGATED only when the claim is structural; a mitigation resting on what a
+  dependency does is **HOLD-UNVERIFIED** until something executes against it.
 
 Every CANDIDATE instance must go through the full finding pipeline — gates, PoC,
 and exploit test (Phases 2b, 3a, 3b) — the same as any finding discovered during
@@ -114,10 +125,12 @@ different upstream validation, or different sink behavior.
 
 Instances that pass the full pipeline become separate VULN-NNN findings in the
 report. Instances that fail become Code Smells or are eliminated, same as any
-other candidate.
+other candidate — after claim typing: a behavioural instance is recorded
+`HOLD-UNVERIFIED` and goes to the report's `## Unverified` section.
 
 **If any row has Remaining > 0, those are unaccounted instances — investigate and
-triage them before proceeding to the report.**
+triage them before proceeding to the report.** Held instances are accounted
+for and do not block.
 
 ### Pipeline Reference for Sweep Candidates
 

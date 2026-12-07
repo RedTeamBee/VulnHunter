@@ -28,6 +28,10 @@ MUST have exactly this many rows. If it has fewer, you silently dropped findings
 A candidate that was never listed in the table was never evaluated — that is a
 verification failure, not an implicit rejection.
 
+**HOLD-UNVERIFIED entries from Phase 2 are candidates too.** Add each to the
+manifest and give it a verdict-table row; verification confirms the claim type
+and records the probe.
+
 ### Consensus-Skip (before full verification)
 
 Before performing full source-level verification on each candidate, check trace
@@ -41,7 +45,9 @@ agent consensus:
 - **Sink-driven agent candidates**: Always full verification.
 
 Include consensus-skipped entries in the verification table marked
-`"consensus-skipped"` for audit trail.
+`"consensus-skipped"` for audit trail. A consensus-skip is a structural
+elimination and still records the claim fields (`structural`, `static-trace`,
+the path, `Runtime: static — <file:line>`).
 
 ### For EACH remaining candidate finding, verify:
 
@@ -72,7 +78,8 @@ contains dev-only guards in its own source.
 
 Identify every defense between the attacker-controlled source and the sink.
 For each defense, verify it actually blocks the attack — **read the actual library
-source or docs**, don't assume. Search the **FULL codebase** for shared defenses
+source or docs**, don't assume — and for a **behavioural** claim, reading is not
+enough (see Claim typing below). Search the **FULL codebase** for shared defenses
 (middleware, auth, sanitizers, ORM base classes) — these may not have been visible
 to the originating trace agent.
 
@@ -108,7 +115,28 @@ broadly granted. This applies equally to AWS-managed queue/event consumers
 policy — bare CWE-306 is Code Quality. IDOR via message contents (CWE-639),
 cross-tenant confused-deputy, and downstream auth bypass remain in scope.
 
-#### 5. Downgrade discipline
+#### 5. Decide the runtime (sandbox depth) — per candidate
+
+For every candidate you are about to CONFIRM, decide and record the runtime NOW —
+follow the runtime-provisioner skill (loaded copy or
+`skills/runtime-provisioner/SKILL.md`). Classify the proof requirements
+(boundary type, attacker-reachable surface, observable outcome — the outcome
+stated in one sentence), then climb the provisioner's cheapest-sufficient-first
+probe ladder (call the real function → feed its output to the real parser →
+only then the container), and write the finding's `Runtime:` line.
+
+Budget rule: **Medium and above must execute something at the real boundary.**
+A rung-1/2 probe (real function, real parser) satisfies that for a behavioural
+claim; the container is needed only for the end-to-end impact claim. A mock is
+allowed only when the real dependency is unavailable: record
+`Runtime: EXECUTED-MOCK — <what was mocked and why>`, severity ceiling Low until
+a real-boundary run. Phase 3a executes in this recorded runtime; Phase 3b
+measures against it.
+
+This applies to **eliminations too**: a behavioural elimination is never
+`Runtime: static` — a probe settles it, or it is `HOLD-UNVERIFIED`.
+
+#### 6. Downgrade discipline
 
 Before downgrading or eliminating ANY candidate, you MUST:
 1. Grep for ALL call sites of the sink function (not just the path you traced)
@@ -252,17 +280,72 @@ not surfaced as separate findings. Platform PoC + exploit test stand in.
 
 For each candidate finding, record the verification result:
 
-| Finding | Gates complete? | Production-reachable? | Defenses cover attack? | Severity correct? | All call sites checked? | Verdict |
-|---|---|---|---|---|---|---|
-| VULN-001 | Yes | 2 of 5 call sites reachable | No mitigation found | Yes — High | 5/5 verified | CONFIRMED (reduced scope) |
-| VULN-002 | Yes | No — `txnLog` written by coordinator at engine.go:441 | N/A | N/A | 3/3 verified non-exploitable | FALSE POSITIVE |
-| VULN-003 | Yes | Yes | xss() — scope mismatch, not a defense | Yes — High | 4/4 verified | CONFIRMED |
+| Finding | Gates complete? | Production-reachable? | Defenses cover attack? | Severity correct? | Runtime decision | All call sites checked? | Closing claim | Claim type | Evidence | Path reasoned about | Verdict |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| VULN-001 | Yes | 2 of 5 call sites reachable | No mitigation found | Yes — High | docker:python:3.12-slim@sha256:... | 5/5 verified | attacker-controlled `sort` reaches `ORDER BY` unquoted | structural | static-trace | `handler.go:41` → `repo.List` → `sqldb.go:88` (`sort` interpolated, branch: `if opts.Sort != ""`) | CONFIRMED (reduced scope) |
+| VULN-002 | Yes | No — `txnLog` written by coordinator at engine.go:441 | N/A | N/A | `static — engine.go:441 single writer` | 3/3 verified non-exploitable | no user-reachable write path to `txnLog` | structural | static-trace | `engine.go:441` (single writer) → `txnlog.go:60` (only reader); no handler references | FALSE POSITIVE |
+| VULN-003 | Yes | Yes | `isSafeRedirect` requires a leading `/` — whether the browser keeps `//host` or `/\host` on-site has not been run | Yes — Medium | `HOLD-UNVERIFIED — probe: resolve "//evil.example" and "/\evil.example" against the site origin with a real WHATWG URL parser; check the host` | 2/2 verified | a leading `/` keeps the redirect target on this origin | behavioural | existing-test | `login.go:57` → `isSafeRedirect(next)` → `http.Redirect`; cited `TestSafeRedirectRejectsAbsoluteURL` asserts the helper's own return value | HOLD-UNVERIFIED |
+
+The `Runtime decision` column is never blank. A structural FALSE POSITIVE writes
+`static — <the file:line reasoning that closes it>`, not bare `N/A`. A
+behavioural verdict never writes `static`: it shows the runtime that executed
+the probe, or `HOLD-UNVERIFIED` with its probe.
 
 **FALSE POSITIVE verdicts require evidence.** Every FALSE POSITIVE must cite the
 specific file:line of the defense, type constraint, or non-attacker origin that
 eliminates it. "No — transaction log" is not sufficient; "No — `txnLog` written
 by coordinator at engine.go:441, no user-reachable write path" is. If you cannot
 cite a specific code location, the finding is not eliminated.
+
+### Claim typing (MANDATORY on every verdict, both directions)
+
+Every verdict — CONFIRMED *and* eliminated — records four fields. Structural and
+behavioural are defined in `vulnhunt/SKILL.md`'s verdict vocabulary.
+
+| Field | Values |
+|---|---|
+| `Closing claim` | One sentence: what must be true for the verdict to hold. |
+| `Claim type` | `structural` or `behavioural` |
+| `Evidence` | `executed-probe`, `runtime-test`, `static-trace`, or `existing-test` |
+| `Path reasoned about` | `entry → … → sink`, naming the branch that decides the outcome |
+
+The line is *whose* source decides it. "The template engine escapes it", "the
+URL parser keeps it on-site", "json.Unmarshal rejects it" are **behavioural**.
+"The call site passes a bound parameter", "the regex literal is anchored with
+`^`", "the value is type-constrained before the sink" are **structural** — you
+can read them here. Borderline? Ask: *if I am wrong, would re-reading the source
+tell me?* If yes, it is structural; read it, don't HOLD it.
+
+#### Execution rule
+
+A **behavioural** claim is closed only by `executed-probe` or `runtime-test`.
+Anything else leaves it `HOLD-UNVERIFIED` with the probe written down:
+
+> `HOLD-UNVERIFIED — probe: <what to call, on which payload, then what to feed it to>`
+
+This applies in **both directions**: "the sanitizer handles it" and "the payload
+breaks out" are both behavioural. A **structural** claim may close on
+`static-trace` alone — do not manufacture a probe for it.
+
+#### Existing-test rule
+
+A test that asserts a **built string**, a **mock return**, or a function's own
+**output** is `existing-test` evidence of *intent*, never behavioural evidence.
+Example: `TestSafeRedirectRejectsAbsoluteURL` proves `isSafeRedirect` returns
+false for `https://evil.example`; it says nothing about what a browser does with
+`//evil.example`, which the helper accepts. For a structural claim (the path is
+unreachable) an existing test is fine evidence.
+
+#### HOLD routing
+
+- **Medium+ potential** → Phase 3a as a probe task; the probe on the HOLD line
+  is the task.
+- **Low potential** → the report's Unverified section.
+
+An unresolved HOLD appears in the Unverified section. A HOLD resolved in Phase 3a
+becomes a CONFIRMED VULN-NNN (promoted) or a FALSE POSITIVE on `executed-probe`
+(disproved).
+
 
 **Anti-merge rule:** (exception: §9 Universal Auth Gap rollup) Do NOT merge, subsume, or consolidate findings that differ in
 any of: (a) attacker authentication level, (b) entry point / route, (c) gateway
@@ -278,6 +361,11 @@ assignment (CWE-915) dropped when IDOR (CWE-639) exists at the same endpoint. Th
 have different exploited parameters (body fields vs. resource ID), different impacts,
 and different fixes — they are always separate findings.
 
-**Drop all FALSE POSITIVE findings.** Only CONFIRMED findings proceed to Phase 3.
-If zero findings survive, report that no exploitable vulnerabilities were found
-and list code quality recommendations instead.
+**Drop all FALSE POSITIVE findings.** CONFIRMED findings proceed to Phase 3 as
+PoC targets; Medium+ HOLDs proceed to Phase 3a as probe tasks; Low HOLDs go to
+the Unverified section.
+
+If nothing is CONFIRMED and there are no HOLDs, report that no exploitable
+vulnerabilities were found and list code quality recommendations. If HOLDs
+remain, report "no confirmed vulnerabilities; N unverified findings open" and
+list them with their probes.
