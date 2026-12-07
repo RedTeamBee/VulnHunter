@@ -118,6 +118,17 @@ REGISTRY: tuple[EnvVar, ...] = (
         default="blind",
     ),
     EnvVar(
+        "VULNHUNT_VOTE_CHAINS",
+        "Independent hunt chains run at the hunt stage when multi-chain voting is on: 0 or unset (the default) runs a single chain and no vote is applied; 2 or more runs that many independent chains and a finding advances only when a majority of chains report it. Affordable with locally served models; left off by default for frontier models.",
+        (OWNER_SKILLS,),
+        default="0",
+    ),
+    EnvVar(
+        "VULNHUNT_VOTE_THRESHOLD",
+        "Votes a finding needs to advance when multi-chain voting is on, overriding the default strict majority of the chains run. Must be between 2 and the chain count; a threshold of 1 is not a vote.",
+        (OWNER_SKILLS,),
+    ),
+    EnvVar(
         "VULNHUNT_REPRO_REQUIRED_RUNS",
         "Deterministic reproductions required for a CONFIRMED verdict: the PoC must succeed this many times out of this many re-runs in the recorded runtime. A PoC that succeeds fewer times stays a lead, recorded with its reproduction count.",
         (OWNER_SKILLS,),

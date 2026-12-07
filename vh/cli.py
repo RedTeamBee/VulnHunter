@@ -36,6 +36,7 @@ from vulnhunter_common import (
     triage,
     validators,
     variants,
+    voting,
 )
 
 from . import check_phase, sarif, scaffold, skill_check
@@ -585,6 +586,32 @@ def cmd_validate(args: argparse.Namespace) -> int:
     return 1 if report.counts()["refuted"] else 0
 
 
+def cmd_vote(args: argparse.Namespace) -> int:
+    try:
+        chains = voting.load_chains(Path(args.chains))
+        report = voting.tally_chains(chains, threshold=args.threshold)
+    except ValueError as exc:
+        print(str(exc), file=sys.stderr)
+        return 2
+    if args.json:
+        print(json.dumps(report.as_dict(), indent=2))
+    else:
+        for tally in report.tallies:
+            state = "advanced" if tally.votes >= report.required else "rejected"
+            print(
+                f"{tally.path}:{tally.line} [{tally.vuln_class}] "
+                f"{tally.votes}/{report.chain_count} vote(s) — {state}"
+            )
+        for dup in report.duplicates:
+            print(f"duplicate in chain {dup['chain']}: {dup['path']}:{dup['line']} [{dup['class']}]")
+        print(
+            f"{len(report.advanced)} advanced, {len(report.rejected)} rejected, "
+            f"{len(report.duplicates)} duplicate(s); required {report.required} of "
+            f"{report.chain_count} chain(s)"
+        )
+    return 1 if report.rejected else 0
+
+
 def cmd_check_skills(args: argparse.Namespace) -> int:
     """Verify installed skills against the source checkout they claim.
 
@@ -893,6 +920,15 @@ def build_parser() -> argparse.ArgumentParser:
     )
     variants_cmd.add_argument("--json", action="store_true", help="machine-readable report")
     variants_cmd.set_defaults(func=cmd_variants)
+
+    vote_cmd = sub.add_parser(
+        "vote",
+        help="tally independent hunt chains: a finding advances only on majority convergence (off by default; see VULNHUNT_VOTE_CHAINS)",
+    )
+    vote_cmd.add_argument("--chains", required=True, help="chains file (JSON list of chains, each a list of path/line/class findings)")
+    vote_cmd.add_argument("--threshold", type=int, default=None, help="votes required to advance (default: strict majority of the chains)")
+    vote_cmd.add_argument("--json", action="store_true", help="machine-readable report")
+    vote_cmd.set_defaults(func=cmd_vote)
 
     scaffold_inputs = sub.add_parser(
         "scaffold-inputs",
