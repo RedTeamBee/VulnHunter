@@ -378,6 +378,41 @@ still pass the ordinary execution-backed confirmation before it is
 reported as confirmed, and you MUST NOT describe a vote count as
 evidence that a finding is exploitable.
 
+## Exploit-chain synthesis: composition after confirmation
+
+A confirmed finding is one hop; real impact often comes from
+composition, where a weakness in one component hands an attacker
+the position the next weakness needs. The synthesis pass is
+`vh chains`; it does not talk to a model. Two findings link only
+when they name the same component, or when a topology artifact
+carries a directed edge between their components.
+
+**Synthesis runs after confirmation, before reporting.** Collect
+the confirmed findings into one findings file (a JSON list of
+path, line, and class entries, each with its component and
+severity recorded), and run `vh chains --findings <findings-file>`
+after every finding in the file has passed execution-backed
+confirmation and before the results are reported. When a topology
+artifact for the estate exists, you SHOULD pass it with
+`--topology`, because without it only same-component links can
+form. Paths are capped at `--max-hops` findings (default 4).
+
+**Composition is not confirmation.** A composed path shows only
+that the link rules connect confirmed findings. You MUST NOT
+report a path as an exploitable attack chain on the synthesis
+output alone; whether the composition is actually exploitable is
+an operator judgment, and a path presented as an attack chain
+MUST be re-verified as a composition first. The chained score is
+a ranking signal summed from the findings' severities and capped
+at 10.0, and you MUST NOT describe it as measured impact.
+
+**Nothing is silently dropped.** A finding with no component
+cannot link, and a finding whose component links to nothing stays
+unchained. You SHOULD report the unchained findings with the
+reasons the synthesis recorded, and any finding whose severity
+was not recognized, alongside the paths, because an unchained
+finding is still a confirmed finding on its own.
+
 ## Headless lab use
 
 A batch runner sets `VULNHUNT_HOST_CMD` to this harness's headless one-shot.
