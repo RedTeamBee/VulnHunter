@@ -1,0 +1,136 @@
+# vh-base: the toolbox base layer defined in toolbox/toolbox.yaml.
+#
+# Build (from the repository root, so toolbox.yaml is in context):
+#   docker build -f toolbox/Dockerfile.vh-base -t vh-base .
+#
+# Layers are curated and pinned, never a rolling-release bundle: an
+# image digest must mean the same tools next month, because a finding's
+# receipt (image@digest plus its tool_runs) is replayed against it.
+# Every downloaded tool is verified against the SHA-256 published with
+# its upstream release before it is installed.
+
+# --- Stage 1: render the toolbox manifest as JSON ---------------------
+# The manifest ships inside the image at
+# /usr/local/share/vh-tools-manifest.json so a run can attest its exact
+# toolbox into the finding receipt.
+FROM python:3.12-slim-bookworm AS manifest
+RUN pip install --no-cache-dir "pyyaml==6.0.2"
+COPY toolbox/toolbox.yaml /tmp/toolbox.yaml
+RUN python -c "import json, yaml; \
+    doc = yaml.safe_load(open('/tmp/toolbox.yaml')); \
+    json.dump(doc, open('/vh-tools-manifest.json', 'w'), indent=2)"
+
+# --- Stage 2: the layer ------------------------------------------------
+FROM debian:bookworm-slim
+
+ARG TARGETARCH
+
+# Distribution packages whose bookworm versions are the manifest pins
+# (git 2.39, curl 7.88, jq 1.6, ripgrep 13.0.0, OpenJDK 17).
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+        ca-certificates \
+        curl \
+        git \
+        jq \
+        openjdk-17-jre-headless \
+        ripgrep \
+    && rm -rf /var/lib/apt/lists/*
+
+# Language runtimes at their manifest pins, copied from the official
+# images: Python 3.12, Node 22, Go 1.23.
+COPY --from=python:3.12-slim-bookworm /usr/local /usr/local
+COPY --from=node:22-bookworm-slim /usr/local /usr/local-node
+RUN cp -a /usr/local-node/bin/node /usr/local/bin/node \
+    && cp -a /usr/local-node/lib/node_modules /usr/local/lib/node_modules \
+    && ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
+    && ln -s ../lib/node_modules/npm/bin/npx-cli.js /usr/local/bin/npx \
+    && rm -rf /usr/local-node
+COPY --from=golang:1.23-bookworm /usr/local/go /usr/local/go
+ENV PATH="/usr/local/go/bin:${PATH}"
+RUN ldconfig
+
+# Deterministic seeders and source tools at their exact manifest pins.
+# Each download is checked against the SHA-256 from its upstream
+# release before installation; a mismatch fails the build.
+
+# gitleaks 8.21.2 (MIT)
+RUN set -eu; \
+    case "$TARGETARCH" in \
+        amd64) asset="gitleaks_8.21.2_linux_x64.tar.gz"; \
+               sha="5bc41815076e6ed6ef8fbecc9d9b75bcae31f39029ceb55da08086315316e3ba" ;; \
+        arm64) asset="gitleaks_8.21.2_linux_arm64.tar.gz"; \
+               sha="654c935542c89f565aabe7bf7c6c500830f116c114f0aeb509d2460c1ac2e6da" ;; \
+        *) echo "unsupported arch: $TARGETARCH" >&2; exit 1 ;; \
+    esac; \
+    curl -fsSL -o /tmp/gitleaks.tar.gz \
+        "https://github.com/gitleaks/gitleaks/releases/download/v8.21.2/$asset"; \
+    echo "$sha  /tmp/gitleaks.tar.gz" | sha256sum -c -; \
+    tar -xzf /tmp/gitleaks.tar.gz -C /usr/local/bin gitleaks; \
+    rm /tmp/gitleaks.tar.gz
+
+# osv-scanner 2.0.1 (Apache-2.0)
+RUN set -eu; \
+    case "$TARGETARCH" in \
+        amd64) asset="osv-scanner_linux_amd64"; \
+               sha="1b6866956362cd98449972b9ec6268674f2a83db1515ce08fea1fef8e4e4555b" ;; \
+        arm64) asset="osv-scanner_linux_arm64"; \
+               sha="9ce9c96e3ae4526f8e077e6b456bc82bb2070abd5bbfac966a8dbbbb93a50fd2" ;; \
+        *) echo "unsupported arch: $TARGETARCH" >&2; exit 1 ;; \
+    esac; \
+    curl -fsSL -o /usr/local/bin/osv-scanner \
+        "https://github.com/google/osv-scanner/releases/download/v2.0.1/$asset"; \
+    echo "$sha  /usr/local/bin/osv-scanner" | sha256sum -c -; \
+    chmod +x /usr/local/bin/osv-scanner
+
+# trivy 0.77.0 (Apache-2.0)
+RUN set -eu; \
+    case "$TARGETARCH" in \
+        amd64) asset="trivy_0.77.0_Linux-64bit.tar.gz"; \
+               sha="c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6" ;; \
+        arm64) asset="trivy_0.77.0_Linux-ARM64.tar.gz"; \
+               sha="fd74c0251b136a68532f1cdbe38c3a52c2da1b4f11b0b81f643babfbc36ca595" ;; \
+        *) echo "unsupported arch: $TARGETARCH" >&2; exit 1 ;; \
+    esac; \
+    curl -fsSL -o /tmp/trivy.tar.gz \
+        "https://github.com/aquasecurity/trivy/releases/download/v0.77.0/$asset"; \
+    echo "$sha  /tmp/trivy.tar.gz" | sha256sum -c -; \
+    tar -xzf /tmp/trivy.tar.gz -C /usr/local/bin trivy; \
+    rm /tmp/trivy.tar.gz
+
+# tree-sitter CLI 0.24.3 (MIT)
+RUN set -eu; \
+    case "$TARGETARCH" in \
+        amd64) asset="tree-sitter-linux-x64.gz"; \
+               sha="4f77807a8bab1c166cd416648806ba3cbc2b20218c301b964ef65b68c7fe3da0" ;; \
+        arm64) asset="tree-sitter-linux-arm64.gz"; \
+               sha="319aa4ffba11967cd3667658ee7dc588e374a58b5cc3179535078a3e6c19c7c6" ;; \
+        *) echo "unsupported arch: $TARGETARCH" >&2; exit 1 ;; \
+    esac; \
+    curl -fsSL -o /tmp/tree-sitter.gz \
+        "https://github.com/tree-sitter/tree-sitter/releases/download/v0.24.3/$asset"; \
+    echo "$sha  /tmp/tree-sitter.gz" | sha256sum -c -; \
+    gunzip -c /tmp/tree-sitter.gz > /usr/local/bin/tree-sitter; \
+    chmod +x /usr/local/bin/tree-sitter; \
+    rm /tmp/tree-sitter.gz
+
+# semgrep 1.100.0 (LGPL-2.1-only), installed with the pinned Python.
+RUN pip install --no-cache-dir "semgrep==1.100.0"
+
+# The toolbox manifest, attested into receipts.
+COPY --from=manifest /vh-tools-manifest.json /usr/local/share/vh-tools-manifest.json
+COPY toolbox/toolbox.yaml /usr/local/share/toolbox.yaml
+
+# Build-time smoke check: every pinned tool must answer for itself.
+RUN gitleaks version \
+    && osv-scanner --version \
+    && trivy --version \
+    && semgrep --version \
+    && tree-sitter --version \
+    && rg --version | head -n 1 \
+    && python3 --version \
+    && node --version \
+    && go version \
+    && java -version
+
+WORKDIR /work
